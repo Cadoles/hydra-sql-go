@@ -71,27 +71,32 @@ func TestSanitizeBasePath(t *testing.T) {
 	}
 }
 
-func TestBasePathOnlyFromTrustedPeer(t *testing.T) {
+// X-Forwarded-Prefix is honored regardless of peer trust (it only affects the
+// sanitized, same-origin path of emitted URLs; the proxy sets it authoritatively).
+func TestBasePathFromAnyPeer(t *testing.T) {
 	s := New(Deps{
 		Config: &config.Config{AppSecret: "x"},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	s.trustedProxies = parseTrustedProxies([]string{"10.0.0.0/8"})
 
-	capture := func(remote string) string {
+	capture := func(remote, prefix string) string {
 		var bp string
 		h := s.realIP(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { bp = BasePath(r) }))
 		req := httptest.NewRequest(http.MethodGet, "/login", nil)
 		req.RemoteAddr = remote
-		req.Header.Set("X-Forwarded-Prefix", "/auth/sql")
+		req.Header.Set("X-Forwarded-Prefix", prefix)
 		h.ServeHTTP(httptest.NewRecorder(), req)
 		return bp
 	}
-	if got := capture("10.1.1.1:80"); got != "/auth/sql" {
+	if got := capture("10.1.1.1:80", "/auth/sql"); got != "/auth/sql" {
 		t.Errorf("trusted peer base path = %q, want /auth/sql", got)
 	}
-	if got := capture("203.0.113.9:80"); got != "" {
-		t.Errorf("untrusted peer must not set base path, got %q", got)
+	if got := capture("203.0.113.9:80", "/auth/sql"); got != "/auth/sql" {
+		t.Errorf("untrusted peer base path = %q, want /auth/sql (not gated)", got)
+	}
+	if got := capture("203.0.113.9:80", "//evil.com"); got != "" {
+		t.Errorf("malicious prefix must be rejected by sanitizer, got %q", got)
 	}
 }
 

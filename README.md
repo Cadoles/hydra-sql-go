@@ -36,8 +36,10 @@ Point Hydra's `urls.login` at `…/login` and `urls.consent` at `…/consent`.
 To run behind a reverse proxy at a sub-path (e.g. `/auth/sql`), have the proxy
 send `X-Forwarded-Prefix: /auth/sql` and strip the prefix before forwarding. The
 app emits that prefix in every generated URL (form actions, static assets,
-locale links). The header is honored only from a configured `TRUSTED_PROXIES`
-peer and is sanitized, so it is safe to expose.
+locale links). The header is sanitized (must be a single absolute path, safe
+characters, not protocol-relative); it is not gated on `TRUSTED_PROXIES` because
+it only affects the same-origin path of emitted links, and the proxy sets it
+authoritatively.
 
 `GET /metrics` exposes Prometheus metrics: `http_requests_total` /
 `http_request_duration_seconds` (by method + route + status) and

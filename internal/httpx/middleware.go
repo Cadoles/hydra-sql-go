@@ -55,28 +55,15 @@ func isTrusted(ip net.IP, trusted []*net.IPNet) bool {
 func (s *Server) realIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), clientIPKey, resolveClientIP(r, s.trustedProxies))
-		// X-Forwarded-Prefix is client-controllable, so trust it only from a
-		// configured proxy and after sanitizing (it ends up in emitted URLs).
-		if peerTrusted(r, s.trustedProxies) {
-			if bp := sanitizeBasePath(r.Header.Get("X-Forwarded-Prefix")); bp != "" {
-				ctx = context.WithValue(ctx, basePathKey, bp)
-			}
+		// X-Forwarded-Prefix only affects the (sanitized, same-origin) path of
+		// emitted URLs, and the proxy sets it authoritatively. It is NOT gated on
+		// a trusted peer — that gating broke sub-path serving whenever the proxy's
+		// pod CIDR didn't match TRUSTED_PROXIES. The sanitizer is the safeguard.
+		if bp := sanitizeBasePath(r.Header.Get("X-Forwarded-Prefix")); bp != "" {
+			ctx = context.WithValue(ctx, basePathKey, bp)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
-}
-
-// peerTrusted reports whether the immediate peer is a configured trusted proxy.
-func peerTrusted(r *http.Request, trusted []*net.IPNet) bool {
-	if len(trusted) == 0 {
-		return false
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && isTrusted(ip, trusted)
 }
 
 // sanitizeBasePath validates a forwarded path prefix: it must be a single
@@ -98,7 +85,7 @@ func sanitizeBasePath(p string) string {
 	return strings.TrimRight(p, "/")
 }
 
-// BasePath returns the request's external path prefix (from a trusted
+// BasePath returns the request's external path prefix (from a sanitized
 // X-Forwarded-Prefix), or "" when serving at the root.
 func BasePath(r *http.Request) string {
 	if bp, ok := r.Context().Value(basePathKey).(string); ok {
