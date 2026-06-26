@@ -216,9 +216,15 @@ func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
 }
 
 // acceptConsent grants the given scopes plus the requested audience, forwarding
-// the scope-filtered attributes into the id_token.
+// the user attributes into the id_token. Claims are gated by granted scope
+// unless FILTER_CLAIMS_BY_SCOPE is disabled (first-party chains that need every
+// attribute regardless of the RP's scopes, e.g. the Cadoles dispatcher).
 func (s *Server) acceptConsent(w http.ResponseWriter, r *http.Request, cr *hydra.ConsentRequest, grantedScopes []string, remember bool) {
-	idToken := oidc.FilterClaims(oidc.CoerceAttributes(cr.Context), grantedScopes, s.Config.ClaimScopes)
+	attrs := oidc.CoerceAttributes(cr.Context)
+	idToken := attrs
+	if s.Config.FilterClaimsByScope {
+		idToken = oidc.FilterClaims(attrs, grantedScopes, s.Config.ClaimScopes)
+	}
 	redirect, err := s.Hydra.AcceptConsent(r.Context(), cr.Challenge, hydra.ConsentAccept{
 		GrantScope:    grantedScopes,
 		GrantAudience: cr.RequestedAccessTokenAudience,

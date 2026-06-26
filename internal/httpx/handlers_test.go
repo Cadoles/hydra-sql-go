@@ -86,13 +86,14 @@ func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) 
 	subj, _ := subject.New("")
 	return New(Deps{
 		Config: &config.Config{
-			AppSecret:         "test-secret-test-secret-test-sec",
-			BaseURL:           "http://localhost:8080",
-			RememberMeEnabled: true,
-			AuthAMR:           []string{"pwd"},
-			ConsentAutoAccept: true,
-			ConsentRemember:   true,
-			ClaimScopes:       map[string]string{"email": "email", "lastname": "profile", "firstname": "profile"},
+			AppSecret:           "test-secret-test-secret-test-sec",
+			BaseURL:             "http://localhost:8080",
+			RememberMeEnabled:   true,
+			AuthAMR:             []string{"pwd"},
+			ConsentAutoAccept:   true,
+			ConsentRemember:     true,
+			FilterClaimsByScope: true,
+			ClaimScopes:         map[string]string{"email": "email", "lastname": "profile", "firstname": "profile"},
 		},
 		Hydra:    h,
 		Auth:     auth.NewAuthenticator(repo, fakeVerifier{ok: ok}),
@@ -302,6 +303,23 @@ func TestConsentForwardsScopedClaimsAndAudience(t *testing.T) {
 	}
 	if !fh.acceptConsent.Remember {
 		t.Error("consent should be remembered")
+	}
+}
+
+func TestConsentUnfilteredEmitsAllClaims(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{
+		Challenge:      "cons1",
+		RequestedScope: []string{"openid"}, // no profile/email granted
+		Context:        map[string]interface{}{"mail": "a@b.c", "nom": "Doe", "idpve": "42"},
+	}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.Config.FilterClaimsByScope = false // first-party: emit everything
+
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
+	tok, ok := fh.acceptConsent.IDToken.(map[string]string)
+	if !ok || tok["mail"] != "a@b.c" || tok["nom"] != "Doe" || tok["idpve"] != "42" {
+		t.Errorf("unfiltered id_token missing attributes: %#v", fh.acceptConsent.IDToken)
 	}
 }
 

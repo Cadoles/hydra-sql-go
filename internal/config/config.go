@@ -60,6 +60,9 @@ type Config struct {
 	ConsentRemember    bool              `env:"CONSENT_REMEMBER" envDefault:"true"`
 	ConsentRememberFor int64             `env:"CONSENT_REMEMBER_FOR" envDefault:"0"`
 	ClaimScopes        map[string]string `env:"-"`
+	// FilterClaimsByScope gates id_token claims by granted scope. Disable for
+	// first-party chains (e.g. the dispatcher) that need every attribute.
+	FilterClaimsByScope bool `env:"FILTER_CLAIMS_BY_SCOPE" envDefault:"true"`
 
 	// Localization
 	AppLocales    []string `env:"APP_LOCALES" envSeparator:"," envDefault:"fr,en"`
