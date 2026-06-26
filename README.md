@@ -94,3 +94,14 @@ COPY messages.fr.json  /app/translations/messages.fr.json
 ```
 
 A working example lives in [`examples/custom-theme`](examples/custom-theme).
+
+## Testing
+
+```bash
+go test ./...                                  # unit tests
+go test -tags integration ./internal/auth/     # DB-backed (needs TEST_DATABASE_DSN)
+```
+
+To exercise the full login → consent → logout flow against a real Ory Hydra,
+see [`examples/hydra-dev`](examples/hydra-dev) for a compose override that plugs
+this app into the hydra-dev stack.

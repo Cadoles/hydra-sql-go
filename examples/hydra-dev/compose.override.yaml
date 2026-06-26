@@ -1,0 +1,38 @@
+# Plug this Go login app into the hydra-dev stack in place of the PHP one.
+#
+# Usage (from the hydra-dev checkout, with hydra-sql-go adjacent):
+#   docker compose \
+#     -f compose.main.yaml -f compose.oidc.yaml -f compose.sql.yaml \
+#     -f ../hydra-sql-go/examples/hydra-dev/compose.override.yaml \
+#     up --build
+#
+# Then browse the OIDC client and sign in with the test users (password 123456):
+#   test1@test.com (bcrypt), test2@test.com (sha256), test3@test.com (ssha)
+#
+# Hydra must point its login/consent UI at this app's routes (see README.md):
+#   urls.login   = http://sql.hydra.test/login
+#   urls.consent = http://sql.hydra.test/consent
+
+services:
+  hydra-sql:
+    build:
+      context: ../hydra-sql-go
+      dockerfile: Dockerfile
+    environment:
+      LISTEN_ADDR: ":80"
+      BASE_URL: "http://sql.hydra.test"
+      HYDRA_ADMIN_BASE_URL: "http://dispatcher.hydra.test"
+      ISSUER_URL: "http://oidc.client.test"
+      DSN_REMOTE_DATABASE: "postgres://lasql:lasql@postgres:5432/lasql?sslmode=disable"
+      DB_USER: "lasql"
+      DB_PASSWORD: "lasql"
+      SECURITY_PATTERN: "password,salt,pepper"
+      ALLOWED_HASH_ALGOS: "ssha,bcrypt,sha256"
+      APP_SECRET: "dev-secret-change-me-dev-secret-change"
+      APP_LOCALES: "fr,en"
+      DEFAULT_LOCALE: "fr"
+      TRUSTED_PROXIES: "10.0.0.0/8,127.0.0.1"
+      # Captcha: point at the altcha service from compose.sql.yaml, or disable.
+      ALTCHA_ENABLED: "false"
+      # ALTCHA_ENABLED: "true"
+      # ALTCHA_HOST: "http://altcha:3333"
