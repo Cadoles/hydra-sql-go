@@ -124,10 +124,24 @@ func Load() (*Config, error) {
 		cfg.HydraAPIPathPrefix = v
 	}
 
-	// SALT_COLUMN_NAME: an explicit empty value means "no salt column" and must
-	// win over the default; caarlos0/env would otherwise drop the empty value.
+	// The following resolve via os.LookupEnv so an explicit empty value wins over
+	// the default — caarlos0/env drops empty values and re-applies the default.
+
+	// SALT_COLUMN_NAME="" means "no salt column".
 	if v, ok := os.LookupEnv("SALT_COLUMN_NAME"); ok {
 		cfg.SQLLogin.SaltColumnName = v
+	}
+	// AUTH_AMR="" means "advertise no amr" (default is "pwd").
+	if v, ok := os.LookupEnv("AUTH_AMR"); ok {
+		if v == "" {
+			cfg.AuthAMR = nil
+		} else {
+			cfg.AuthAMR = strings.Split(v, ",")
+		}
+	}
+	// ALTCHA_WIDGET_SCRIPT="" omits the external widget script tag.
+	if v, ok := os.LookupEnv("ALTCHA_WIDGET_SCRIPT"); ok {
+		cfg.AltchaWidgetScript = v
 	}
 
 	// CLAIM_SCOPES: "attr:scope,attr:scope". Default maps email→email; every

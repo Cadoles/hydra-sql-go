@@ -109,3 +109,27 @@ func TestAuthAMRDefault(t *testing.T) {
 		t.Error("ConsentRemember should default true")
 	}
 }
+
+func TestAuthAMRExplicitEmptyWins(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("AUTH_AMR", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.AuthAMR) != 0 {
+		t.Errorf("AUTH_AMR=\"\" should disable amr, got %v", cfg.AuthAMR)
+	}
+}
+
+func TestAltchaWidgetScriptExplicitEmptyWins(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("ALTCHA_WIDGET_SCRIPT", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AltchaWidgetScript != "" {
+		t.Errorf("explicit empty widget script = %q, want empty", cfg.AltchaWidgetScript)
+	}
+}
