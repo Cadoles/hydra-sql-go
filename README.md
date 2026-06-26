@@ -110,3 +110,22 @@ go test -tags integration ./internal/auth/     # DB-backed (needs TEST_DATABASE_
 To exercise the full login → consent → logout flow against a real Ory Hydra,
 see [`examples/hydra-dev`](examples/hydra-dev) for a compose override that plugs
 this app into the hydra-dev stack.
+
+## CI / Release (Gitea Actions)
+
+- **Test** (`.gitea/workflows/test.yaml`) — runs `go build`, `go vet`, `go test`
+  on pushes to `master`/`main`/`develop` and on pull requests.
+- **Release** (`.gitea/workflows/release.yaml`) — triggered by pushing a semver
+  tag (`vX.Y.Z`). Builds and pushes `reg.cadoles.com/cadoles/hydra-sql-go`
+  (tags `X.Y.Z`, `X.Y`, `latest`) and creates a Gitea release with a changelog.
+
+  ```bash
+  git tag v1.0.0 && git push origin v1.0.0
+  ```
+
+  Required repository secrets:
+
+  | Secret | Use |
+  | --- | --- |
+  | `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | login to reg.cadoles.com |
+  | `GITEA_TOKEN` | token with repo write to create the release |
