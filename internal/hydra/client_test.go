@@ -100,7 +100,7 @@ func TestAcceptLoginSendsSubjectRememberContext(t *testing.T) {
 	})
 
 	attrs := map[string]string{"email": "a@b.c", "firstname": "Al"}
-	redirect, err := c.AcceptLogin(context.Background(), "chal123", "subj-1", attrs)
+	redirect, err := c.AcceptLogin(context.Background(), "chal123", "subj-1", attrs, true, 3600)
 	if err != nil {
 		t.Fatalf("AcceptLogin: %v", err)
 	}
@@ -113,9 +113,30 @@ func TestAcceptLoginSendsSubjectRememberContext(t *testing.T) {
 	if body["remember"] != true {
 		t.Errorf("remember = %v", body["remember"])
 	}
+	if body["remember_for"] != float64(3600) {
+		t.Errorf("remember_for = %v", body["remember_for"])
+	}
 	ctx, ok := body["context"].(map[string]interface{})
 	if !ok || ctx["email"] != "a@b.c" {
 		t.Errorf("context = %v", body["context"])
+	}
+}
+
+func TestAcceptLoginRememberFalseOmitsRememberFor(t *testing.T) {
+	var body map[string]interface{}
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		_ = json.NewEncoder(w).Encode(map[string]string{"redirect_to": "x"})
+	})
+	if _, err := c.AcceptLogin(context.Background(), "c", "s", nil, false, 0); err != nil {
+		t.Fatalf("AcceptLogin: %v", err)
+	}
+	if body["remember"] != false {
+		t.Errorf("remember = %v, want false", body["remember"])
+	}
+	if _, ok := body["remember_for"]; ok {
+		t.Errorf("remember_for should be omitted when 0, got %v", body["remember_for"])
 	}
 }
 

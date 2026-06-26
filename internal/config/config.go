@@ -38,6 +38,13 @@ type Config struct {
 	AllowedHashAlgos []string `env:"ALLOWED_HASH_ALGOS" envSeparator:"," envDefault:"ssha,bcrypt,sha256,sha512"`
 	RehashOnLogin    bool     `env:"REHASH_ON_LOGIN" envDefault:"false"`
 
+	// Remember-me. When the checkbox is enabled the user decides; when disabled,
+	// the remembered flag is forced to RememberMeForce. RememberFor is how long
+	// Hydra remembers the session, in seconds (0 = Hydra default).
+	RememberMeEnabled bool  `env:"REMEMBER_ME_ENABLED" envDefault:"true"`
+	RememberMeForce   bool  `env:"REMEMBER_ME_FORCE" envDefault:"false"`
+	RememberFor       int64 `env:"REMEMBER_FOR" envDefault:"0"`
+
 	// Localization
 	AppLocales    []string `env:"APP_LOCALES" envSeparator:"," envDefault:"fr,en"`
 	DefaultLocale string   `env:"DEFAULT_LOCALE" envDefault:"fr"`

@@ -22,6 +22,13 @@
       <label for="password">{{ call .T "password_label" }}</label>
       <input type="password" id="password" name="password" required>
 
+      {{ if .RememberMe }}
+      <label class="remember">
+        <input type="checkbox" name="remember" value="1" checked>
+        {{ call .T "remember_me" }}
+      </label>
+      {{ end }}
+
       {{ if .Altcha.Enabled }}
       <altcha-widget
         name="altcha"

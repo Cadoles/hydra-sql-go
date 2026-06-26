@@ -28,8 +28,9 @@ func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Hydra already authenticated the user — accept without showing the form.
+	// No form here, so honor the forced flag (false when remember is opt-in).
 	if lr.Skip {
-		redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, lr.Subject, nil)
+		redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, lr.Subject, nil, s.Config.RememberMeForce, s.Config.RememberFor)
 		if err != nil {
 			s.fail(w, http.StatusBadGateway, "could not accept login", err)
 			return
@@ -108,7 +109,8 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Carry the attributes to consent through Hydra's context field.
-	redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, subj, u.Attributes)
+	remember := s.rememberValue(r)
+	redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, subj, u.Attributes, remember, s.Config.RememberFor)
 	if err != nil {
 		s.Logger.Error("accept login", "err", err)
 		s.Reporter.Capture(err)
@@ -162,6 +164,15 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
+// rememberValue decides the Hydra "remember" flag: when the checkbox is shown,
+// the user's choice wins; when hidden, it is forced to RememberMeForce.
+func (s *Server) rememberValue(r *http.Request) bool {
+	if s.Config.RememberMeEnabled {
+		return r.PostFormValue("remember") != ""
+	}
+	return s.Config.RememberMeForce
+}
+
 // localeLink is one entry in the language switcher.
 type localeLink struct {
 	Code string
@@ -198,6 +209,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, challenge, 
 		"Error":      errMsg,
 		"Locales":    links,
 		"Altcha":     s.altchaView(r.Context(), locale),
+		"RememberMe": s.Config.RememberMeEnabled,
 	}
 	if err := s.Renderer.Render(w, status, "login.html.tmpl", data); err != nil {
 		s.fail(w, http.StatusInternalServerError, "render login", err)

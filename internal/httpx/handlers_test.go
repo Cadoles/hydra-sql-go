@@ -25,19 +25,21 @@ import (
 // --- fakes ---
 
 type fakeHydra struct {
-	login            *hydra.LoginRequest
-	consent          *hydra.ConsentRequest
-	acceptLoginCtx   interface{}
-	acceptLoginSub   string
-	acceptConsentTok interface{}
+	login               *hydra.LoginRequest
+	consent             *hydra.ConsentRequest
+	acceptLoginCtx      interface{}
+	acceptLoginSub      string
+	acceptLoginRemember bool
+	acceptConsentTok    interface{}
 }
 
 func (f *fakeHydra) GetLoginRequest(context.Context, string) (*hydra.LoginRequest, error) {
 	return f.login, nil
 }
-func (f *fakeHydra) AcceptLogin(_ context.Context, _, subject string, ctxData interface{}) (string, error) {
+func (f *fakeHydra) AcceptLogin(_ context.Context, _, subject string, ctxData interface{}, remember bool, _ int64) (string, error) {
 	f.acceptLoginSub = subject
 	f.acceptLoginCtx = ctxData
+	f.acceptLoginRemember = remember
 	return "http://hydra/after-login", nil
 }
 func (f *fakeHydra) GetConsentRequest(context.Context, string) (*hydra.ConsentRequest, error) {
@@ -82,7 +84,7 @@ func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) 
 	}
 	subj, _ := subject.New("")
 	return New(Deps{
-		Config:   &config.Config{AppSecret: "test-secret-test-secret-test-sec", BaseURL: "http://localhost:8080"},
+		Config:   &config.Config{AppSecret: "test-secret-test-secret-test-sec", BaseURL: "http://localhost:8080", RememberMeEnabled: true},
 		Hydra:    h,
 		Auth:     auth.NewAuthenticator(repo, fakeVerifier{ok: ok}),
 		Subject:  subj,
@@ -314,6 +316,61 @@ func TestLoginPOSTBlockedByRateLimit(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "Trop de tentatives") {
 		t.Error("expected rate-limit message")
+	}
+}
+
+func postLogin(t *testing.T, s *Server, extra url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	form := url.Values{
+		"login_challenge": {"c1"},
+		"csrf_token":      {s.csrfToken("c1")},
+		"login":           {"a@b.c"},
+		"password":        {"123456"},
+	}
+	for k, v := range extra {
+		form[k] = v
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Routes().ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRememberCheckboxChecked(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, true) // RememberMeEnabled=true
+	postLogin(t, s, url.Values{"remember": {"1"}})
+	if !fh.acceptLoginRemember {
+		t.Error("remember should be true when checkbox checked")
+	}
+}
+
+func TestRememberCheckboxUnchecked(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, true)
+	postLogin(t, s, nil) // no "remember" field = unchecked
+	if fh.acceptLoginRemember {
+		t.Error("remember should be false when checkbox unchecked")
+	}
+}
+
+func TestRememberDisabledForcesValue(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, true)
+	s.Config.RememberMeEnabled = false
+	s.Config.RememberMeForce = true
+	// Even though the form has no remember field, force makes it true.
+	postLogin(t, s, nil)
+	if !fh.acceptLoginRemember {
+		t.Error("remember should be forced true when checkbox disabled + force")
+	}
+
+	// Form is also rendered without the checkbox.
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
+	if strings.Contains(rec.Body.String(), `name="remember"`) {
+		t.Error("checkbox must not render when disabled")
 	}
 }
 

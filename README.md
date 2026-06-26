@@ -51,6 +51,9 @@ technical_error, altcha_failed, rate_limited).
 | `REHASH_ON_LOGIN` | `false` | on success, upgrade legacy hashes to bcrypt (needs UPDATE on the password column) |
 | `APP_LOCALES` | `fr,en` | available locales |
 | `DEFAULT_LOCALE` | `fr` | |
+| `REMEMBER_ME_ENABLED` | `true` | show the remember-me checkbox |
+| `REMEMBER_ME_FORCE` | `false` | when the checkbox is disabled, the forced remember value |
+| `REMEMBER_FOR` | `0` | seconds Hydra remembers the session (0 = Hydra default) |
 | `APP_SECRET` | — | **required** — signs CSRF + locale cookies |
 | `TEMPLATES_DIR` / `STATIC_DIR` / `TRANSLATIONS_DIR` | `/app/web/...`, `/app/translations` | override dirs |
 | `ALTCHA_ENABLED` | `true` | captcha on the login form |

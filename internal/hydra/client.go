@@ -32,7 +32,7 @@ type ConsentRequest struct {
 // Client is the behavior the app needs from Hydra's admin API.
 type Client interface {
 	GetLoginRequest(ctx context.Context, challenge string) (*LoginRequest, error)
-	AcceptLogin(ctx context.Context, challenge, subject string, ctxData interface{}) (redirectTo string, err error)
+	AcceptLogin(ctx context.Context, challenge, subject string, ctxData interface{}, remember bool, rememberFor int64) (redirectTo string, err error)
 	GetConsentRequest(ctx context.Context, challenge string) (*ConsentRequest, error)
 	AcceptConsent(ctx context.Context, challenge string, grantScope []string, idToken interface{}) (redirectTo string, err error)
 	GetLogoutRequest(ctx context.Context, challenge string) (resolvedChallenge string, err error)
@@ -91,9 +91,12 @@ func (c *SDKClient) GetLoginRequest(ctx context.Context, challenge string) (*Log
 	return out, nil
 }
 
-func (c *SDKClient) AcceptLogin(ctx context.Context, challenge, subject string, ctxData interface{}) (string, error) {
+func (c *SDKClient) AcceptLogin(ctx context.Context, challenge, subject string, ctxData interface{}, remember bool, rememberFor int64) (string, error) {
 	body := ory.NewAcceptOAuth2LoginRequest(subject)
-	body.SetRemember(true)
+	body.SetRemember(remember)
+	if rememberFor > 0 {
+		body.SetRememberFor(rememberFor)
+	}
 	if ctxData != nil {
 		body.SetContext(ctxData)
 	}

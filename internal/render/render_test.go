@@ -28,6 +28,7 @@ func TestRenderLoginTemplate(t *testing.T) {
 		"Error":      "boom",
 		"Locales":    []map[string]string{{"Code": "en", "URL": "/login?_locale=en"}},
 		"Altcha":     map[string]any{"Enabled": false},
+		"RememberMe": true,
 	}
 
 	rec := httptest.NewRecorder()

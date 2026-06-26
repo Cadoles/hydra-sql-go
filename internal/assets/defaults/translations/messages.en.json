@@ -4,6 +4,7 @@
   "login_label": "Login",
   "password_label": "Password",
   "submit": "Sign in",
+  "remember_me": "Remember me",
   "error_login": "Incorrect login or password",
   "error_altcha": "Captcha verification failed, please try again",
   "error_technical": "A technical error happened, please try again later",
