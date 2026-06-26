@@ -53,6 +53,48 @@ func TestResolveClientIP(t *testing.T) {
 	}
 }
 
+func TestSanitizeBasePath(t *testing.T) {
+	cases := map[string]string{
+		"/auth/sql":   "/auth/sql",
+		"/auth/sql/":  "/auth/sql",
+		"/":           "",
+		"//evil.com":  "",
+		"auth/sql":    "",
+		"/a b":        "",
+		`/a"x`:        "",
+		"/v1.0/app_1": "/v1.0/app_1",
+	}
+	for in, want := range cases {
+		if got := sanitizeBasePath(in); got != want {
+			t.Errorf("sanitizeBasePath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestBasePathOnlyFromTrustedPeer(t *testing.T) {
+	s := New(Deps{
+		Config: &config.Config{AppSecret: "x"},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	s.trustedProxies = parseTrustedProxies([]string{"10.0.0.0/8"})
+
+	capture := func(remote string) string {
+		var bp string
+		h := s.realIP(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { bp = BasePath(r) }))
+		req := httptest.NewRequest(http.MethodGet, "/login", nil)
+		req.RemoteAddr = remote
+		req.Header.Set("X-Forwarded-Prefix", "/auth/sql")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		return bp
+	}
+	if got := capture("10.1.1.1:80"); got != "/auth/sql" {
+		t.Errorf("trusted peer base path = %q, want /auth/sql", got)
+	}
+	if got := capture("203.0.113.9:80"); got != "" {
+		t.Errorf("untrusted peer must not set base path, got %q", got)
+	}
+}
+
 func TestClientIPMiddlewareStoresValue(t *testing.T) {
 	s := New(Deps{
 		Config: &config.Config{AppSecret: "x"},

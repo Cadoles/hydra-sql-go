@@ -14,7 +14,7 @@
 
     <p>{{ call .T "consent_intro" }} <strong>{{ .ClientName }}</strong></p>
 
-    <form method="post" action="/consent">
+    <form method="post" action="{{ .BasePath }}/consent">
       <input type="hidden" name="consent_challenge" value="{{ .Challenge }}">
       <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
 

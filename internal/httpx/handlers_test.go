@@ -164,6 +164,29 @@ func TestLoginGETSkipMissingUserStillAccepts(t *testing.T) {
 	}
 }
 
+func TestLoginGETPrefixesURLs(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.trustedProxies = parseTrustedProxies([]string{"10.0.0.0/8"})
+
+	req := httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil)
+	req.RemoteAddr = "10.1.1.1:80"
+	req.Header.Set("X-Forwarded-Prefix", "/auth/sql")
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	if !strings.Contains(body, `action="/auth/sql/login"`) {
+		t.Error("form action not prefixed")
+	}
+	if !strings.Contains(body, `href="/auth/sql/static/style.css"`) {
+		t.Error("static path not prefixed")
+	}
+	if !strings.Contains(body, `/auth/sql/login?`) {
+		t.Error("locale links not prefixed")
+	}
+}
+
 func TestLoginGETPrefillsLoginHint(t *testing.T) {
 	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1", LoginHint: "hint@example.com"}}
 	s := newServer(t, fh, fakeRepo{}, true)

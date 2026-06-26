@@ -9,7 +9,10 @@ import (
 
 type ctxKey int
 
-const clientIPKey ctxKey = iota
+const (
+	clientIPKey ctxKey = iota
+	basePathKey
+)
 
 // parseTrustedProxies turns CIDR or bare-IP strings into networks. Bare IPs
 // become /32 (or /128) networks. Invalid entries are skipped.
@@ -51,10 +54,57 @@ func isTrusted(ip net.IP, trusted []*net.IPNet) bool {
 // XFF is never trusted (it is client-controlled and spoofable).
 func (s *Server) realIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := resolveClientIP(r, s.trustedProxies)
-		ctx := context.WithValue(r.Context(), clientIPKey, ip)
+		ctx := context.WithValue(r.Context(), clientIPKey, resolveClientIP(r, s.trustedProxies))
+		// X-Forwarded-Prefix is client-controllable, so trust it only from a
+		// configured proxy and after sanitizing (it ends up in emitted URLs).
+		if peerTrusted(r, s.trustedProxies) {
+			if bp := sanitizeBasePath(r.Header.Get("X-Forwarded-Prefix")); bp != "" {
+				ctx = context.WithValue(ctx, basePathKey, bp)
+			}
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// peerTrusted reports whether the immediate peer is a configured trusted proxy.
+func peerTrusted(r *http.Request, trusted []*net.IPNet) bool {
+	if len(trusted) == 0 {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && isTrusted(ip, trusted)
+}
+
+// sanitizeBasePath validates a forwarded path prefix: it must be a single
+// absolute path segment chain ("/auth/sql"), not protocol-relative ("//evil"),
+// and contain only safe path characters. The trailing slash is trimmed. Returns
+// "" when invalid so callers fall back to no prefix.
+func sanitizeBasePath(p string) string {
+	if p == "" || p[0] != '/' || strings.HasPrefix(p, "//") {
+		return ""
+	}
+	for _, r := range p {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '/' || r == '-' || r == '_' || r == '.' || r == '~':
+		default:
+			return ""
+		}
+	}
+	return strings.TrimRight(p, "/")
+}
+
+// BasePath returns the request's external path prefix (from a trusted
+// X-Forwarded-Prefix), or "" when serving at the root.
+func BasePath(r *http.Request) string {
+	if bp, ok := r.Context().Value(basePathKey).(string); ok {
+		return bp
+	}
+	return ""
 }
 
 func resolveClientIP(r *http.Request, trusted []*net.IPNet) string {

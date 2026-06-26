@@ -277,10 +277,12 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, cr *hydra
 		errMsg = s.Catalog.T(locale, errKey)
 	}
 
+	bp := BasePath(r)
 	data := map[string]any{
 		"Locale":     locale,
 		"T":          func(key string) string { return s.Catalog.T(locale, key) },
-		"StaticPath": staticPath,
+		"BasePath":   bp,
+		"StaticPath": bp + staticPath,
 		"Challenge":  cr.Challenge,
 		"CSRFToken":  s.csrfToken(cr.Challenge),
 		"ClientName": cr.ClientName,
@@ -322,16 +324,18 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, challenge, 
 		errMsg = s.Catalog.T(locale, errKey)
 	}
 
+	bp := BasePath(r)
 	links := make([]localeLink, 0, len(s.Catalog.Locales()))
 	for _, code := range s.Catalog.Locales() {
 		q := url.Values{"login_challenge": {challenge}, "_locale": {code}}
-		links = append(links, localeLink{Code: code, URL: "/login?" + q.Encode()})
+		links = append(links, localeLink{Code: code, URL: bp + "/login?" + q.Encode()})
 	}
 
 	data := map[string]any{
 		"Locale":     locale,
 		"T":          func(key string) string { return s.Catalog.T(locale, key) },
-		"StaticPath": staticPath,
+		"BasePath":   bp,
+		"StaticPath": bp + staticPath,
 		"Challenge":  challenge,
 		"CSRFToken":  s.csrfToken(challenge),
 		"Login":      login,

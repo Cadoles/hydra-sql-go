@@ -31,6 +31,14 @@ GET /health
 
 Point Hydra's `urls.login` at `…/login` and `urls.consent` at `…/consent`.
 
+### Serving under a sub-path
+
+To run behind a reverse proxy at a sub-path (e.g. `/auth/sql`), have the proxy
+send `X-Forwarded-Prefix: /auth/sql` and strip the prefix before forwarding. The
+app emits that prefix in every generated URL (form actions, static assets,
+locale links). The header is honored only from a configured `TRUSTED_PROXIES`
+peer and is sanitized, so it is safe to expose.
+
 `GET /metrics` exposes Prometheus metrics: `http_requests_total` /
 `http_request_duration_seconds` (by method + route + status) and
 `login_attempts_total` (by outcome: success, invalid_credentials,

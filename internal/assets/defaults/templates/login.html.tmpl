@@ -12,7 +12,7 @@
 
     {{ if .Error }}<div class="error">{{ .Error }}</div>{{ end }}
 
-    <form method="post" action="/login" autocomplete="off">
+    <form method="post" action="{{ .BasePath }}/login" autocomplete="off">
       <input type="hidden" name="login_challenge" value="{{ .Challenge }}">
       <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
 
