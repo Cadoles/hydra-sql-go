@@ -289,6 +289,7 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, cr *hydra
 		"Scopes":     scopes,
 		"Remember":   s.Config.ConsentRemember,
 		"Error":      errMsg,
+		"URLLink":    s.Config.URLLink,
 	}
 	if err := s.Renderer.Render(w, http.StatusOK, "consent.html.tmpl", data); err != nil {
 		s.fail(w, http.StatusInternalServerError, "render consent", err)
@@ -343,6 +344,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, challenge, 
 		"Locales":    links,
 		"Altcha":     s.altchaView(r.Context(), locale),
 		"RememberMe": s.Config.RememberMeEnabled,
+		"URLLink":    s.Config.URLLink,
 	}
 	if err := s.Renderer.Render(w, status, "login.html.tmpl", data); err != nil {
 		s.fail(w, http.StatusInternalServerError, "render login", err)

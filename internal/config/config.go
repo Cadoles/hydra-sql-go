@@ -18,6 +18,9 @@ type Config struct {
 	ListenAddr string `env:"LISTEN_ADDR" envDefault:":8080"`
 	BaseURL    string `env:"BASE_URL" envDefault:"http://localhost:8080"`
 	IssuerURL  string `env:"ISSUER_URL"`
+	// URLLink is a public base URL exposed to templates (themes use it to build
+	// links to the surrounding site, e.g. password reset, registration).
+	URLLink string `env:"URL_LINK"`
 
 	// Ory Hydra admin API. HydraAPIPathPrefix replaces the SDK's "/admin" path
 	// segment: keep "/admin" for a real Hydra v2 admin API, or set it to ""

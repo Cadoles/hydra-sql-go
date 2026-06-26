@@ -9,7 +9,14 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"strings"
 )
+
+// funcs are helpers available to all templates (themes use them).
+var funcs = template.FuncMap{
+	"upper": strings.ToUpper,
+	"lower": strings.ToLower,
+}
 
 // Renderer holds the parsed template set.
 type Renderer struct {
@@ -18,7 +25,7 @@ type Renderer struct {
 
 // New parses every *.tmpl file in fsys.
 func New(fsys fs.FS) (*Renderer, error) {
-	tmpl, err := template.New("").ParseFS(fsys, "*.tmpl")
+	tmpl, err := template.New("").Funcs(funcs).ParseFS(fsys, "*.tmpl")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
