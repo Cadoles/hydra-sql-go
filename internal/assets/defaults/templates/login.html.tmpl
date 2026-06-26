@@ -17,10 +17,10 @@
       <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
 
       <label for="login">{{ call .T "login_label" }}</label>
-      <input type="text" id="login" name="login" value="{{ .Login }}" required autofocus>
+      <input type="text" id="login" name="login" value="{{ .Login }}" autocomplete="username" required autofocus>
 
       <label for="password">{{ call .T "password_label" }}</label>
-      <input type="password" id="password" name="password" required>
+      <input type="password" id="password" name="password" autocomplete="current-password" required>
 
       {{ if .RememberMe }}
       <label class="remember">
