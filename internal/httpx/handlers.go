@@ -148,9 +148,8 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
-// consent auto-grants the requested scope and access-token audience, forwarding
-// the attributes stashed at login (Hydra context) into the id_token — filtered
-// so each claim only appears when its scope was granted.
+// consent (GET) accepts immediately when Hydra can skip or auto-accept is on
+// (the default); otherwise it renders the consent page.
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("consent_challenge")
 	if challenge == "" {
@@ -163,14 +162,68 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attrs := oidc.CoerceAttributes(cr.Context)
-	idToken := oidc.FilterClaims(attrs, cr.RequestedScope, s.Config.ClaimScopes)
+	if cr.Skip || s.Config.ConsentAutoAccept {
+		s.acceptConsent(w, r, cr, cr.RequestedScope, s.Config.ConsentRemember)
+		return
+	}
+	s.renderConsent(w, r, cr, "")
+}
 
+// consentPOST handles the consent page submission: deny → reject, otherwise
+// grant the scopes the user approved.
+func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, http.StatusBadRequest, "invalid form", err)
+		return
+	}
+	challenge := r.PostFormValue("consent_challenge")
+	if challenge == "" {
+		s.fail(w, http.StatusBadRequest, "missing consent_challenge", nil)
+		return
+	}
+	if !s.validCSRF(r.PostFormValue("csrf_token"), challenge) {
+		s.fail(w, http.StatusForbidden, "invalid CSRF token", nil)
+		return
+	}
+	cr, err := s.Hydra.GetConsentRequest(r.Context(), challenge)
+	if err != nil {
+		s.fail(w, http.StatusBadGateway, "could not fetch consent request", err)
+		return
+	}
+
+	if r.PostFormValue("action") == "deny" {
+		redirect, err := s.Hydra.RejectConsent(r.Context(), cr.Challenge, "access_denied", "The user denied the request")
+		if err != nil {
+			s.fail(w, http.StatusBadGateway, "could not reject consent", err)
+			return
+		}
+		http.Redirect(w, r, redirect, http.StatusSeeOther)
+		return
+	}
+
+	// Grant only the requested scopes the user kept checked.
+	checked := map[string]bool{}
+	for _, sc := range r.PostForm["scope"] {
+		checked[sc] = true
+	}
+	var granted []string
+	for _, sc := range cr.RequestedScope {
+		if checked[sc] {
+			granted = append(granted, sc)
+		}
+	}
+	s.acceptConsent(w, r, cr, granted, r.PostFormValue("remember") != "")
+}
+
+// acceptConsent grants the given scopes plus the requested audience, forwarding
+// the scope-filtered attributes into the id_token.
+func (s *Server) acceptConsent(w http.ResponseWriter, r *http.Request, cr *hydra.ConsentRequest, grantedScopes []string, remember bool) {
+	idToken := oidc.FilterClaims(oidc.CoerceAttributes(cr.Context), grantedScopes, s.Config.ClaimScopes)
 	redirect, err := s.Hydra.AcceptConsent(r.Context(), cr.Challenge, hydra.ConsentAccept{
-		GrantScope:    cr.RequestedScope,
+		GrantScope:    grantedScopes,
 		GrantAudience: cr.RequestedAccessTokenAudience,
 		IDToken:       idToken,
-		Remember:      s.Config.ConsentRemember,
+		Remember:      remember,
 		RememberFor:   s.Config.ConsentRememberFor,
 	})
 	if err != nil {
@@ -198,6 +251,46 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+// scopeItem is one row in the consent page's scope list.
+type scopeItem struct {
+	Name  string
+	Label string
+}
+
+// renderConsent renders the interactive consent page.
+func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, cr *hydra.ConsentRequest, errKey string) {
+	locale := s.Catalog.Resolve(r.URL.Query().Get("_locale"), nil, s.readLocaleCookie(r))
+
+	scopes := make([]scopeItem, 0, len(cr.RequestedScope))
+	for _, sc := range cr.RequestedScope {
+		label := s.Catalog.T(locale, "scope_"+sc)
+		if label == "scope_"+sc { // no translation → show the raw scope
+			label = sc
+		}
+		scopes = append(scopes, scopeItem{Name: sc, Label: label})
+	}
+
+	var errMsg string
+	if errKey != "" {
+		errMsg = s.Catalog.T(locale, errKey)
+	}
+
+	data := map[string]any{
+		"Locale":     locale,
+		"T":          func(key string) string { return s.Catalog.T(locale, key) },
+		"StaticPath": staticPath,
+		"Challenge":  cr.Challenge,
+		"CSRFToken":  s.csrfToken(cr.Challenge),
+		"ClientName": cr.ClientName,
+		"Scopes":     scopes,
+		"Remember":   s.Config.ConsentRemember,
+		"Error":      errMsg,
+	}
+	if err := s.Renderer.Render(w, http.StatusOK, "consent.html.tmpl", data); err != nil {
+		s.fail(w, http.StatusInternalServerError, "render consent", err)
+	}
 }
 
 // rememberValue decides the Hydra "remember" flag: when the checkbox is shown,

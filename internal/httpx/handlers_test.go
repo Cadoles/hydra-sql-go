@@ -25,10 +25,11 @@ import (
 // --- fakes ---
 
 type fakeHydra struct {
-	login         *hydra.LoginRequest
-	consent       *hydra.ConsentRequest
-	acceptLogin   hydra.LoginAccept
-	acceptConsent hydra.ConsentAccept
+	login            *hydra.LoginRequest
+	consent          *hydra.ConsentRequest
+	acceptLogin      hydra.LoginAccept
+	acceptConsent    hydra.ConsentAccept
+	rejectConsentErr string
 }
 
 func (f *fakeHydra) GetLoginRequest(context.Context, string) (*hydra.LoginRequest, error) {
@@ -44,6 +45,10 @@ func (f *fakeHydra) GetConsentRequest(context.Context, string) (*hydra.ConsentRe
 func (f *fakeHydra) AcceptConsent(_ context.Context, _ string, accept hydra.ConsentAccept) (string, error) {
 	f.acceptConsent = accept
 	return "http://hydra/after-consent", nil
+}
+func (f *fakeHydra) RejectConsent(_ context.Context, _, errID, _ string) (string, error) {
+	f.rejectConsentErr = errID
+	return "http://hydra/consent-denied", nil
 }
 func (f *fakeHydra) GetLogoutRequest(_ context.Context, c string) (string, error) { return c, nil }
 func (f *fakeHydra) AcceptLogout(context.Context, string) (string, error) {
@@ -85,6 +90,7 @@ func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) 
 			BaseURL:           "http://localhost:8080",
 			RememberMeEnabled: true,
 			AuthAMR:           []string{"pwd"},
+			ConsentAutoAccept: true,
 			ConsentRemember:   true,
 			ClaimScopes:       map[string]string{"email": "email", "lastname": "profile", "firstname": "profile"},
 		},
@@ -287,6 +293,121 @@ func TestConsentOpenidOnlyEmitsNoClaims(t *testing.T) {
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
 	if tok, _ := fh.acceptConsent.IDToken.(map[string]string); len(tok) != 0 {
 		t.Errorf("openid-only must emit no claims, got %v", tok)
+	}
+}
+
+func TestConsentRendersPageWhenInteractive(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{
+		Challenge: "cons1", ClientName: "My App", RequestedScope: []string{"openid", "email"},
+	}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.Config.ConsentAutoAccept = false
+
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 consent page", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "My App") {
+		t.Error("client name not shown")
+	}
+	if !strings.Contains(body, `value="email"`) || !strings.Contains(body, "Votre adresse e-mail") {
+		t.Error("requested scope not listed")
+	}
+	if fh.acceptConsent.GrantScope != nil {
+		t.Error("must not auto-accept when interactive")
+	}
+}
+
+func TestConsentSkipAcceptsEvenWhenInteractive(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{
+		Challenge: "cons1", Skip: true, RequestedScope: []string{"openid"},
+	}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.Config.ConsentAutoAccept = false
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("skip must accept, got %d", rec.Code)
+	}
+}
+
+func postConsent(t *testing.T, s *Server, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/consent", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Routes().ServeHTTP(rec, req)
+	return rec
+}
+
+func TestConsentApproveGrantsCheckedScopes(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{
+		Challenge: "cons1", RequestedScope: []string{"openid", "email", "profile"},
+		Context: map[string]interface{}{"email": "a@b.c", "firstname": "Jane"},
+	}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.Config.ConsentAutoAccept = false
+
+	// User unchecks "profile".
+	rec := postConsent(t, s, url.Values{
+		"consent_challenge": {"cons1"},
+		"csrf_token":        {s.csrfToken("cons1")},
+		"action":            {"accept"},
+		"scope":             {"openid", "email"},
+		"remember":          {"1"},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := fh.acceptConsent.GrantScope; len(got) != 2 || got[0] != "openid" || got[1] != "email" {
+		t.Errorf("granted scopes = %v, want [openid email]", got)
+	}
+	tok, _ := fh.acceptConsent.IDToken.(map[string]string)
+	if tok["email"] != "a@b.c" {
+		t.Errorf("email claim missing: %v", tok)
+	}
+	if _, leaked := tok["firstname"]; leaked {
+		t.Error("firstname leaked though profile unchecked")
+	}
+	if !fh.acceptConsent.Remember {
+		t.Error("remember should be set from checkbox")
+	}
+}
+
+func TestConsentDenyRejects(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{Challenge: "cons1", RequestedScope: []string{"openid"}}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.Config.ConsentAutoAccept = false
+
+	rec := postConsent(t, s, url.Values{
+		"consent_challenge": {"cons1"},
+		"csrf_token":        {s.csrfToken("cons1")},
+		"action":            {"deny"},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if fh.rejectConsentErr != "access_denied" {
+		t.Errorf("reject error = %q, want access_denied", fh.rejectConsentErr)
+	}
+	if rec.Header().Get("Location") != "http://hydra/consent-denied" {
+		t.Errorf("redirect = %q", rec.Header().Get("Location"))
+	}
+}
+
+func TestConsentPOSTRejectsBadCSRF(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{Challenge: "cons1", RequestedScope: []string{"openid"}}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.Config.ConsentAutoAccept = false
+	rec := postConsent(t, s, url.Values{
+		"consent_challenge": {"cons1"},
+		"csrf_token":        {"garbage"},
+		"action":            {"accept"},
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
 	}
 }
 

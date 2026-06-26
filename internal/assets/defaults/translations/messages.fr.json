@@ -14,5 +14,14 @@
   "altcha_verified": "Vérifié",
   "altcha_waitalert": "Vérification en cours, veuillez patienter…",
   "altcha_error": "Échec de la vérification",
-  "altcha_expired": "Vérification expirée, veuillez réessayer"
+  "altcha_expired": "Vérification expirée, veuillez réessayer",
+  "consent_title": "Autorisation",
+  "consent_intro": "L'application suivante demande l'accès à votre compte :",
+  "consent_remember": "Se souvenir de ma décision",
+  "consent_approve": "Autoriser",
+  "consent_deny": "Refuser",
+  "scope_openid": "Votre identifiant",
+  "scope_email": "Votre adresse e-mail",
+  "scope_profile": "Vos informations de profil",
+  "scope_offline_access": "Accès hors ligne"
 }

@@ -208,6 +208,28 @@ func TestConsentRoundTripsContext(t *testing.T) {
 	}
 }
 
+func TestRejectConsent(t *testing.T) {
+	var body map[string]interface{}
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/admin/oauth2/auth/requests/consent/reject" || r.Method != http.MethodPut {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		_ = json.NewEncoder(w).Encode(map[string]string{"redirect_to": "http://hydra/denied"})
+	})
+	redirect, err := c.RejectConsent(context.Background(), "cons1", "access_denied", "user denied")
+	if err != nil {
+		t.Fatalf("RejectConsent: %v", err)
+	}
+	if redirect != "http://hydra/denied" {
+		t.Errorf("redirect = %q", redirect)
+	}
+	if body["error"] != "access_denied" || body["error_description"] != "user denied" {
+		t.Errorf("reject body = %v", body)
+	}
+}
+
 func TestLogoutFetchThenAccept(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

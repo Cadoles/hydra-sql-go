@@ -26,6 +26,8 @@ type LoginRequest struct {
 // Context carries whatever was stashed at login accept (the user attributes).
 type ConsentRequest struct {
 	Challenge                    string
+	ClientName                   string
+	Skip                         bool
 	RequestedScope               []string
 	RequestedAccessTokenAudience []string
 	Context                      interface{}
@@ -56,6 +58,7 @@ type Client interface {
 	AcceptLogin(ctx context.Context, challenge string, accept LoginAccept) (redirectTo string, err error)
 	GetConsentRequest(ctx context.Context, challenge string) (*ConsentRequest, error)
 	AcceptConsent(ctx context.Context, challenge string, accept ConsentAccept) (redirectTo string, err error)
+	RejectConsent(ctx context.Context, challenge, errID, errDesc string) (redirectTo string, err error)
 	GetLogoutRequest(ctx context.Context, challenge string) (resolvedChallenge string, err error)
 	AcceptLogout(ctx context.Context, challenge string) (redirectTo string, err error)
 }
@@ -143,12 +146,20 @@ func (c *SDKClient) GetConsentRequest(ctx context.Context, challenge string) (*C
 	if err := apiErr("get consent request", resp, err); err != nil {
 		return nil, err
 	}
-	return &ConsentRequest{
+	out := &ConsentRequest{
 		Challenge:                    req.GetChallenge(),
+		Skip:                         req.GetSkip(),
 		RequestedScope:               req.GetRequestedScope(),
 		RequestedAccessTokenAudience: req.GetRequestedAccessTokenAudience(),
 		Context:                      req.GetContext(),
-	}, nil
+	}
+	if client, ok := req.GetClientOk(); ok && client != nil {
+		out.ClientName = client.GetClientName()
+		if out.ClientName == "" {
+			out.ClientName = client.GetClientId()
+		}
+	}
+	return out, nil
 }
 
 func (c *SDKClient) AcceptConsent(ctx context.Context, challenge string, accept ConsentAccept) (string, error) {
@@ -167,6 +178,20 @@ func (c *SDKClient) AcceptConsent(ctx context.Context, challenge string, accept 
 		AcceptOAuth2ConsentRequest(*body).
 		Execute()
 	if err := apiErr("accept consent request", resp, err); err != nil {
+		return "", err
+	}
+	return redirect.GetRedirectTo(), nil
+}
+
+func (c *SDKClient) RejectConsent(ctx context.Context, challenge, errID, errDesc string) (string, error) {
+	body := ory.RejectOAuth2Request{}
+	body.SetError(errID)
+	body.SetErrorDescription(errDesc)
+	redirect, resp, err := c.api.RejectOAuth2ConsentRequest(ctx).
+		ConsentChallenge(challenge).
+		RejectOAuth2Request(body).
+		Execute()
+	if err := apiErr("reject consent request", resp, err); err != nil {
 		return "", err
 	}
 	return redirect.GetRedirectTo(), nil

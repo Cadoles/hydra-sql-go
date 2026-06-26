@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="{{ .Locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ call .T "consent_title" }}</title>
+  <link rel="stylesheet" href="{{ .StaticPath }}/style.css">
+</head>
+<body>
+  <main class="card">
+    <h1>{{ call .T "consent_title" }}</h1>
+
+    {{ if .Error }}<div class="error">{{ .Error }}</div>{{ end }}
+
+    <p>{{ call .T "consent_intro" }} <strong>{{ .ClientName }}</strong></p>
+
+    <form method="post" action="/consent">
+      <input type="hidden" name="consent_challenge" value="{{ .Challenge }}">
+      <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+
+      <ul class="scopes">
+        {{ range .Scopes }}
+        <li>
+          <label class="remember">
+            <input type="checkbox" name="scope" value="{{ .Name }}" checked>
+            {{ .Label }}
+          </label>
+        </li>
+        {{ end }}
+      </ul>
+
+      <label class="remember">
+        <input type="checkbox" name="remember" value="1"{{ if .Remember }} checked{{ end }}>
+        {{ call .T "consent_remember" }}
+      </label>
+
+      <div class="actions">
+        <button type="submit" name="action" value="accept">{{ call .T "consent_approve" }}</button>
+        <button type="submit" name="action" value="deny" class="secondary">{{ call .T "consent_deny" }}</button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

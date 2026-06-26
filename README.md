@@ -57,6 +57,7 @@ technical_error, altcha_failed, rate_limited).
 | `CLAIM_SCOPES` | `email:email` (rest→profile) | `attr:scope` map; a claim is sent only if its scope was granted |
 | `AUTH_AMR` | `pwd` | authentication methods references advertised on the id_token |
 | `AUTH_ACR` | — | authentication context class reference (optional) |
+| `CONSENT_AUTO_ACCEPT` | `true` | grant requested scopes without a consent page; set `false` to show one |
 | `CONSENT_REMEMBER` | `true` | let Hydra cache consent so subsequent authorizes skip it |
 | `CONSENT_REMEMBER_FOR` | `0` | seconds to remember consent (0 = Hydra default) |
 | `APP_SECRET` | — | **required** — signs CSRF + locale cookies |

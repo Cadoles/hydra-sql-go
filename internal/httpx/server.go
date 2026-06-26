@@ -86,6 +86,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/login", s.loginGET)
 	r.Post("/login", s.loginPOST)
 	r.Get("/consent", s.consent)
+	r.Post("/consent", s.consentPOST)
 	r.Get("/logout", s.logout)
 	if s.Static != nil {
 		r.Handle(staticPath+"/*", http.StripPrefix(staticPath+"/", s.Static))

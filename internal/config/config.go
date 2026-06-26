@@ -53,6 +53,7 @@ type Config struct {
 	// from CLAIM_SCOPES in Load (empty → default: email→email, others→profile).
 	AuthAMR            []string          `env:"AUTH_AMR" envSeparator:"," envDefault:"pwd"`
 	AuthACR            string            `env:"AUTH_ACR"`
+	ConsentAutoAccept  bool              `env:"CONSENT_AUTO_ACCEPT" envDefault:"true"`
 	ConsentRemember    bool              `env:"CONSENT_REMEMBER" envDefault:"true"`
 	ConsentRememberFor int64             `env:"CONSENT_REMEMBER_FOR" envDefault:"0"`
 	ClaimScopes        map[string]string `env:"-"`

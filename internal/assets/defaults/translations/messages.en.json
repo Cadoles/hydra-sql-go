@@ -14,5 +14,14 @@
   "altcha_verified": "Verified",
   "altcha_waitalert": "Verifying, please wait…",
   "altcha_error": "Verification failed",
-  "altcha_expired": "Verification expired, please retry"
+  "altcha_expired": "Verification expired, please retry",
+  "consent_title": "Authorization",
+  "consent_intro": "The following application requests access to your account:",
+  "consent_remember": "Remember my decision",
+  "consent_approve": "Allow",
+  "consent_deny": "Deny",
+  "scope_openid": "Your identifier",
+  "scope_email": "Your email address",
+  "scope_profile": "Your profile information",
+  "scope_offline_access": "Offline access"
 }
