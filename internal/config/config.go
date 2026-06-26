@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -20,8 +21,10 @@ type Config struct {
 	// Ory Hydra admin API. HydraAPIPathPrefix replaces the SDK's "/admin" path
 	// segment: keep "/admin" for a real Hydra v2 admin API, or set it to ""
 	// when pointing at the Cadoles hydra-dispatcher (v1-style /oauth2 paths).
+	// Resolved in Load via os.LookupEnv because caarlos0/env discards empty
+	// values (an explicit HYDRA_API_PATH_PREFIX="" must win over the default).
 	HydraAdminBaseURL  string `env:"HYDRA_ADMIN_BASE_URL,required"`
-	HydraAPIPathPrefix string `env:"HYDRA_API_PATH_PREFIX" envDefault:"/admin"`
+	HydraAPIPathPrefix string `env:"-"`
 
 	// Remote user database. DSN is a URL (postgres://… or mysql://…); credentials
 	// may be embedded in the URL or supplied separately via DBUser/DBPassword.
@@ -90,6 +93,14 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse environment: %w", err)
 	}
+
+	// Resolve manually so an explicit empty value (dispatcher mode) is honored;
+	// caarlos0/env would otherwise treat "" as unset and apply the default.
+	cfg.HydraAPIPathPrefix = "/admin"
+	if v, ok := os.LookupEnv("HYDRA_API_PATH_PREFIX"); ok {
+		cfg.HydraAPIPathPrefix = v
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
