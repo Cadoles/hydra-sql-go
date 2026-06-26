@@ -30,6 +30,7 @@ type Config struct {
 	SecurityPattern  string   `env:"SECURITY_PATTERN"`
 	Pepper           string   `env:"PEPPER"`
 	AllowedHashAlgos []string `env:"ALLOWED_HASH_ALGOS" envSeparator:"," envDefault:"ssha,bcrypt,sha256,sha512"`
+	RehashOnLogin    bool     `env:"REHASH_ON_LOGIN" envDefault:"false"`
 
 	// Localization
 	AppLocales    []string `env:"APP_LOCALES" envSeparator:"," envDefault:"fr,en"`

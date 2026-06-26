@@ -42,6 +42,7 @@ Point Hydra's `urls.login` at `…/login` and `urls.consent` at `…/consent`.
 | `SECURITY_PATTERN` | empty (password only) | order of `password,salt,pepper` |
 | `PEPPER` | — | secret appended per the pattern |
 | `ALLOWED_HASH_ALGOS` | `ssha,bcrypt,sha256,sha512` | enabled verifiers, priority order |
+| `REHASH_ON_LOGIN` | `false` | on success, upgrade legacy hashes to bcrypt (needs UPDATE on the password column) |
 | `APP_LOCALES` | `fr,en` | available locales |
 | `DEFAULT_LOCALE` | `fr` | |
 | `APP_SECRET` | — | **required** — signs CSRF + locale cookies |

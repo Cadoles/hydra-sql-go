@@ -22,3 +22,9 @@ type Credentials struct {
 type UserRepository interface {
 	FetchByLogin(ctx context.Context, login string) (*Credentials, error)
 }
+
+// PasswordUpdater is an optional capability for repositories that can write back
+// an upgraded password hash (used by opportunistic rehash).
+type PasswordUpdater interface {
+	UpdatePassword(ctx context.Context, login, hashedPassword string) error
+}

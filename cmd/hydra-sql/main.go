@@ -105,7 +105,7 @@ func run(logger *slog.Logger) error {
 	srvHandler := httpx.New(httpx.Deps{
 		Config:   cfg,
 		Hydra:    hydra.New(cfg.HydraAdminBaseURL, 10*time.Second),
-		Auth:     auth.NewAuthenticator(repo, registry),
+		Auth:     auth.NewAuthenticator(repo, registry).WithRehash(cfg.RehashOnLogin),
 		Subject:  subjectBuilder,
 		Catalog:  catalog,
 		Renderer: renderer,

@@ -21,6 +21,7 @@ type SQLRepository struct {
 	db          *sql.DB
 	schema      config.SQLLoginConfig
 	query       string
+	placeholder string   // SQL bind placeholder style ($1 or ?)
 	dataColumns []string // attribute columns, in SELECT order after password/salt
 	saltIndex   int      // position of salt in the scan, or -1
 }
@@ -37,7 +38,7 @@ func NewSQLRepository(dsn, dbUser, dbPassword string, schema config.SQLLoginConf
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", driver, err)
 	}
-	r := &SQLRepository{db: db, schema: schema, saltIndex: -1}
+	r := &SQLRepository{db: db, schema: schema, placeholder: placeholder, saltIndex: -1}
 	r.query, r.dataColumns = buildQuery(schema, placeholder, &r.saltIndex)
 	return r, nil
 }
@@ -96,6 +97,22 @@ func (r *SQLRepository) FetchByLogin(ctx context.Context, login string) (*Creden
 		creds.Attributes[name] = cells[dataStart+i].String
 	}
 	return creds, nil
+}
+
+// UpdatePassword writes a new password hash for the login (opportunistic
+// rehash). Requires the DB user to have UPDATE on the password column.
+func (r *SQLRepository) UpdatePassword(ctx context.Context, login, hashedPassword string) error {
+	placeholder1, placeholder2 := "$1", "$2"
+	if r.placeholder == "?" {
+		placeholder1, placeholder2 = "?", "?"
+	}
+	q := fmt.Sprintf("UPDATE %s SET %s = %s WHERE %s = %s",
+		r.schema.TableName, r.schema.PasswordColumnName, placeholder1,
+		r.schema.LoginColumnName, placeholder2)
+	if _, err := r.db.ExecContext(ctx, q, hashedPassword, login); err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	return nil
 }
 
 // resolveDSN maps a connection URL to a Go driver name, a driver-specific DSN,

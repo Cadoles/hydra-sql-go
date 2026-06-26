@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/user"
@@ -23,15 +24,32 @@ type PasswordVerifier interface {
 	VerifyDummy(plain string) bool
 }
 
+// Rehasher is an optional capability for verifiers that can upgrade a legacy
+// hash to a modern one after a successful login.
+type Rehasher interface {
+	NeedsRehash(hashed string) bool
+	Rehash(plain, salt string) (string, error)
+}
+
 // Authenticator authenticates a login/password against the user repository.
 type Authenticator struct {
 	repo     UserRepository
 	verifier PasswordVerifier
+	rehash   bool
+	logger   *slog.Logger
 }
 
 // NewAuthenticator wires a repository and password verifier.
 func NewAuthenticator(repo UserRepository, verifier PasswordVerifier) *Authenticator {
-	return &Authenticator{repo: repo, verifier: verifier}
+	return &Authenticator{repo: repo, verifier: verifier, logger: slog.Default()}
+}
+
+// WithRehash enables opportunistic rehashing of legacy password hashes on
+// successful login. It is a no-op unless the verifier implements Rehasher and
+// the repository implements PasswordUpdater.
+func (a *Authenticator) WithRehash(enabled bool) *Authenticator {
+	a.rehash = enabled
+	return a
 }
 
 // Authenticate returns the authenticated user, or ErrInvalidCredentials /
@@ -53,5 +71,30 @@ func (a *Authenticator) Authenticate(ctx context.Context, login, password string
 		return nil, ErrInvalidCredentials
 	}
 
+	if a.rehash {
+		a.maybeRehash(ctx, login, password, creds)
+	}
+
 	return &user.User{Login: login, Attributes: creds.Attributes}, nil
+}
+
+// maybeRehash upgrades a legacy hash to bcrypt after a successful login.
+// Best-effort: any failure is logged but never fails the login.
+func (a *Authenticator) maybeRehash(ctx context.Context, login, password string, creds *Credentials) {
+	rehasher, ok := a.verifier.(Rehasher)
+	if !ok || !rehasher.NeedsRehash(creds.HashedPassword) {
+		return
+	}
+	updater, ok := a.repo.(PasswordUpdater)
+	if !ok {
+		return
+	}
+	newHash, err := rehasher.Rehash(password, creds.Salt)
+	if err != nil {
+		a.logger.Warn("rehash failed", "err", err)
+		return
+	}
+	if err := updater.UpdatePassword(ctx, login, newHash); err != nil {
+		a.logger.Warn("rehash update failed", "err", err)
+	}
 }

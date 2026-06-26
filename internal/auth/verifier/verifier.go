@@ -71,6 +71,23 @@ func (r *Registry) VerifyDummy(plain string) bool {
 	return false
 }
 
+// NeedsRehash reports whether a (already verified) stored hash should be
+// upgraded — i.e. it is not already a modern bcrypt hash.
+func (r *Registry) NeedsRehash(hashed string) bool {
+	return !Bcrypt{}.Matches(hashed)
+}
+
+// Rehash produces a fresh bcrypt hash of the pattern-completed password, for
+// transparently upgrading a legacy hash after a successful login.
+func (r *Registry) Rehash(plain, salt string) (string, error) {
+	completed := r.pattern.Build(plain, salt)
+	b, err := bcrypt.GenerateFromPassword([]byte(completed), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 func lookup(name string) (Verifier, error) {
 	switch name {
 	case "ssha":
