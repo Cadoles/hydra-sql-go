@@ -1,0 +1,163 @@
+package hydra
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+// newTestClient points an SDKClient at a stub Hydra admin server. It forces a
+// JSON content-type on every response so the SDK decoder accepts the body.
+func newTestClient(t *testing.T, h http.HandlerFunc) *SDKClient {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		h(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return New(srv.URL, 5*time.Second)
+}
+
+func TestGetLoginRequest(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/admin/oauth2/auth/requests/login" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("login_challenge"); got != "chal123" {
+			t.Errorf("login_challenge = %q", got)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"challenge":                       "chal123",
+			"skip":                            false,
+			"subject":                         "",
+			"client":                          map[string]interface{}{"client_id": "c"},
+			"request_url":                     "http://x",
+			"requested_scope":                 []string{"openid"},
+			"requested_access_token_audience": []string{},
+			"oidc_context":                    map[string]interface{}{"ui_locales": []string{"en", "fr"}},
+		})
+	})
+
+	got, err := c.GetLoginRequest(context.Background(), "chal123")
+	if err != nil {
+		t.Fatalf("GetLoginRequest: %v", err)
+	}
+	if got.Challenge != "chal123" || got.Skip {
+		t.Errorf("unexpected login request %+v", got)
+	}
+	if len(got.UiLocales) != 2 || got.UiLocales[0] != "en" {
+		t.Errorf("ui_locales = %v", got.UiLocales)
+	}
+}
+
+func TestAcceptLoginSendsSubjectRememberContext(t *testing.T) {
+	var body map[string]interface{}
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/admin/oauth2/auth/requests/login/accept" || r.Method != http.MethodPut {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		_ = json.NewEncoder(w).Encode(map[string]string{"redirect_to": "http://hydra/next"})
+	})
+
+	attrs := map[string]string{"email": "a@b.c", "firstname": "Al"}
+	redirect, err := c.AcceptLogin(context.Background(), "chal123", "subj-1", attrs)
+	if err != nil {
+		t.Fatalf("AcceptLogin: %v", err)
+	}
+	if redirect != "http://hydra/next" {
+		t.Errorf("redirect = %q", redirect)
+	}
+	if body["subject"] != "subj-1" {
+		t.Errorf("subject = %v", body["subject"])
+	}
+	if body["remember"] != true {
+		t.Errorf("remember = %v", body["remember"])
+	}
+	ctx, ok := body["context"].(map[string]interface{})
+	if !ok || ctx["email"] != "a@b.c" {
+		t.Errorf("context = %v", body["context"])
+	}
+}
+
+func TestConsentRoundTripsContext(t *testing.T) {
+	var acceptBody map[string]interface{}
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/admin/oauth2/auth/requests/consent" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"challenge":       "cons1",
+				"requested_scope": []string{"openid", "profile"},
+				"context":         map[string]interface{}{"email": "a@b.c"},
+				"client":          map[string]interface{}{"client_id": "c"},
+				"request_url":     "http://x",
+				"skip":            false,
+				"subject":         "subj-1",
+			})
+		case r.URL.Path == "/admin/oauth2/auth/requests/consent/accept" && r.Method == http.MethodPut:
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &acceptBody)
+			_ = json.NewEncoder(w).Encode(map[string]string{"redirect_to": "http://hydra/done"})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+
+	cr, err := c.GetConsentRequest(context.Background(), "cons1")
+	if err != nil {
+		t.Fatalf("GetConsentRequest: %v", err)
+	}
+	if len(cr.RequestedScope) != 2 {
+		t.Errorf("scope = %v", cr.RequestedScope)
+	}
+
+	redirect, err := c.AcceptConsent(context.Background(), cr.Challenge, cr.RequestedScope, cr.Context)
+	if err != nil {
+		t.Fatalf("AcceptConsent: %v", err)
+	}
+	if redirect != "http://hydra/done" {
+		t.Errorf("redirect = %q", redirect)
+	}
+	session, _ := acceptBody["session"].(map[string]interface{})
+	idToken, _ := session["id_token"].(map[string]interface{})
+	if idToken["email"] != "a@b.c" {
+		t.Errorf("id_token did not carry context: %v", acceptBody["session"])
+	}
+}
+
+func TestLogoutFetchThenAccept(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/admin/oauth2/auth/requests/logout":
+			_ = json.NewEncoder(w).Encode(map[string]string{"challenge": "lo1"})
+		case "/admin/oauth2/auth/requests/logout/accept":
+			_ = json.NewEncoder(w).Encode(map[string]string{"redirect_to": "http://hydra/bye"})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+
+	ch, err := c.GetLogoutRequest(context.Background(), "lo1")
+	if err != nil || ch != "lo1" {
+		t.Fatalf("GetLogoutRequest: ch=%q err=%v", ch, err)
+	}
+	redirect, err := c.AcceptLogout(context.Background(), ch)
+	if err != nil || redirect != "http://hydra/bye" {
+		t.Fatalf("AcceptLogout: redirect=%q err=%v", redirect, err)
+	}
+}
+
+func TestAPIErrorOnNon2xx(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not found"}`))
+	})
+	if _, err := c.GetLoginRequest(context.Background(), "missing"); err == nil {
+		t.Fatal("expected error on 404")
+	}
+}

@@ -1,0 +1,12 @@
+# Binaries
+/hydra-sql
+*.exe
+
+# Local env overrides
+.env
+.env.local
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

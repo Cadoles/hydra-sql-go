@@ -1,0 +1,135 @@
+// Package config loads and validates application configuration from the
+// environment. Validation happens once at boot so misconfiguration fails fast
+// instead of per-request.
+package config
+
+import (
+	"fmt"
+
+	"github.com/caarlos0/env/v11"
+)
+
+// Config is the fully-resolved application configuration.
+type Config struct {
+	// HTTP server
+	ListenAddr string `env:"LISTEN_ADDR" envDefault:":8080"`
+	BaseURL    string `env:"BASE_URL" envDefault:"http://localhost:8080"`
+	IssuerURL  string `env:"ISSUER_URL"`
+
+	// Ory Hydra admin API
+	HydraAdminBaseURL string `env:"HYDRA_ADMIN_BASE_URL,required"`
+
+	// Remote user database. DSN is a URL (postgres://… or mysql://…); credentials
+	// may be embedded in the URL or supplied separately via DBUser/DBPassword.
+	DSN        string `env:"DSN_REMOTE_DATABASE,required"`
+	DBUser     string `env:"DB_USER"`
+	DBPassword string `env:"DB_PASSWORD"`
+
+	// Password security
+	SecurityPattern  string   `env:"SECURITY_PATTERN"`
+	Pepper           string   `env:"PEPPER"`
+	AllowedHashAlgos []string `env:"ALLOWED_HASH_ALGOS" envSeparator:"," envDefault:"ssha,bcrypt,sha256,sha512"`
+
+	// Localization
+	AppLocales    []string `env:"APP_LOCALES" envSeparator:"," envDefault:"fr,en"`
+	DefaultLocale string   `env:"DEFAULT_LOCALE" envDefault:"fr"`
+
+	// Overridable asset directories (overlay on top of embedded defaults)
+	TemplatesDir    string `env:"TEMPLATES_DIR" envDefault:"/app/web/templates"`
+	StaticDir       string `env:"STATIC_DIR" envDefault:"/app/web/static"`
+	TranslationsDir string `env:"TRANSLATIONS_DIR" envDefault:"/app/translations"`
+
+	// Optional Redis — used ONLY as a rate-limit counter when set.
+	RedisDSN string `env:"REDIS_DSN"`
+
+	// Altcha captcha
+	AltchaEnabled bool   `env:"ALTCHA_ENABLED" envDefault:"true"`
+	AltchaHost    string `env:"ALTCHA_HOST"`
+	AltchaBaseURL string `env:"ALTCHA_BASE_URL"`
+
+	// Secret used to sign cookies (CSRF token, locale).
+	AppSecret string `env:"APP_SECRET,required"`
+
+	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:","`
+	Version        string   `env:"VERSION"`
+
+	// Remote-database schema (nested; populated from the environment).
+	SQLLogin SQLLoginConfig
+}
+
+// SQLLoginConfig describes the remote user table so queries adapt to the
+// deployment's schema. Defaults match the original app's example dataset.
+type SQLLoginConfig struct {
+	LoginColumnName          string   `env:"LOGIN_COLUMN_NAME" envDefault:"email"`
+	PasswordColumnName       string   `env:"PASSWORD_COLUMN_NAME" envDefault:"password"`
+	SaltColumnName           string   `env:"SALT_COLUMN_NAME" envDefault:"salt"`
+	TableName                string   `env:"TABLE_NAME" envDefault:"usager"`
+	DataToFetch              []string `env:"DATA_TO_FETCH" envSeparator:"," envDefault:"email,lastname,firstname"`
+	SubjectRewriteExpression string   `env:"SUBJECT_REWRITE_EXPRESSION"`
+}
+
+// Load reads and validates configuration from the environment.
+func Load() (*Config, error) {
+	cfg, err := env.ParseAs[Config]()
+	if err != nil {
+		return nil, fmt.Errorf("parse environment: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// Validate checks invariants that would otherwise blow up at request time.
+func (c *Config) Validate() error {
+	if c.SQLLogin.LoginColumnName == "" {
+		return fmt.Errorf("LOGIN_COLUMN_NAME is required")
+	}
+	if c.SQLLogin.PasswordColumnName == "" {
+		return fmt.Errorf("PASSWORD_COLUMN_NAME is required")
+	}
+	if c.SQLLogin.TableName == "" {
+		return fmt.Errorf("TABLE_NAME is required")
+	}
+	if len(c.SQLLogin.DataToFetch) == 0 {
+		return fmt.Errorf("DATA_TO_FETCH must list at least one column")
+	}
+	if err := validateSecurityPattern(c.SecurityPattern); err != nil {
+		return err
+	}
+	if len(c.AllowedHashAlgos) == 0 {
+		return fmt.Errorf("ALLOWED_HASH_ALGOS must list at least one algorithm")
+	}
+	return nil
+}
+
+// validateSecurityPattern allows an empty pattern (meaning "plain password
+// only") or a comma list drawn from password|salt|pepper.
+func validateSecurityPattern(pattern string) error {
+	if pattern == "" {
+		return nil
+	}
+	for _, term := range splitComma(pattern) {
+		switch term {
+		case "password", "salt", "pepper":
+		default:
+			return fmt.Errorf("invalid SECURITY_PATTERN term %q (allowed: password, salt, pepper)", term)
+		}
+	}
+	return nil
+}
+
+func splitComma(s string) []string {
+	var out []string
+	cur := ""
+	for _, r := range s {
+		if r == ',' {
+			out = append(out, cur)
+			cur = ""
+			continue
+		}
+		cur += string(r)
+	}
+	out = append(out, cur)
+	return out
+}

@@ -1,0 +1,180 @@
+package httpx
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
+)
+
+// loginGET shows the form, or accepts immediately when Hydra says it can skip.
+func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
+	challenge := r.URL.Query().Get("login_challenge")
+	if challenge == "" {
+		s.fail(w, http.StatusBadRequest, "missing login_challenge", nil)
+		return
+	}
+
+	lr, err := s.Hydra.GetLoginRequest(r.Context(), challenge)
+	if err != nil {
+		s.fail(w, http.StatusBadGateway, "could not fetch login request", err)
+		return
+	}
+
+	// Hydra already authenticated the user — accept without showing the form.
+	if lr.Skip {
+		redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, lr.Subject, nil)
+		if err != nil {
+			s.fail(w, http.StatusBadGateway, "could not accept login", err)
+			return
+		}
+		http.Redirect(w, r, redirect, http.StatusSeeOther)
+		return
+	}
+
+	s.renderLogin(w, r, challenge, "", "", lr.UiLocales, http.StatusOK)
+}
+
+// loginPOST authenticates and, on success, accepts the login in the same
+// request (no intermediate redirect, no session).
+func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, http.StatusBadRequest, "invalid form", err)
+		return
+	}
+	challenge := r.PostFormValue("login_challenge")
+	if challenge == "" {
+		s.fail(w, http.StatusBadRequest, "missing login_challenge", nil)
+		return
+	}
+	if !s.validCSRF(r.PostFormValue("csrf_token"), challenge) {
+		s.fail(w, http.StatusForbidden, "invalid CSRF token", nil)
+		return
+	}
+
+	// Re-validate the challenge against Hydra (single-use, short-lived) and get
+	// ui_locales for a correctly-localized error re-render.
+	lr, err := s.Hydra.GetLoginRequest(r.Context(), challenge)
+	if err != nil {
+		s.fail(w, http.StatusBadGateway, "could not fetch login request", err)
+		return
+	}
+
+	login := r.PostFormValue("login")
+	password := r.PostFormValue("password")
+
+	if !s.Captcha.Verify(r.Context(), r.PostFormValue("altcha")) {
+		s.renderLogin(w, r, challenge, login, "error_altcha", lr.UiLocales, http.StatusOK)
+		return
+	}
+
+	u, err := s.Auth.Authenticate(r.Context(), login, password)
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		s.renderLogin(w, r, challenge, login, "error_login", lr.UiLocales, http.StatusOK)
+		return
+	case errors.Is(err, auth.ErrTechnical):
+		s.Logger.Error("authentication technical error", "err", err)
+		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
+		return
+	}
+
+	subj, err := s.Subject.Build(u.Login, u.Attributes)
+	if err != nil {
+		s.Logger.Error("subject build", "err", err)
+		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
+		return
+	}
+
+	// Carry the attributes to consent through Hydra's context field.
+	redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, subj, u.Attributes)
+	if err != nil {
+		s.Logger.Error("accept login", "err", err)
+		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
+		return
+	}
+	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+// consent auto-grants the requested scope, forwarding the attributes stashed at
+// login (Hydra context) into the id_token.
+func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
+	challenge := r.URL.Query().Get("consent_challenge")
+	if challenge == "" {
+		s.fail(w, http.StatusBadRequest, "missing consent_challenge", nil)
+		return
+	}
+	cr, err := s.Hydra.GetConsentRequest(r.Context(), challenge)
+	if err != nil {
+		s.fail(w, http.StatusBadGateway, "could not fetch consent request", err)
+		return
+	}
+	redirect, err := s.Hydra.AcceptConsent(r.Context(), cr.Challenge, cr.RequestedScope, cr.Context)
+	if err != nil {
+		s.fail(w, http.StatusBadGateway, "could not accept consent", err)
+		return
+	}
+	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+// logout fetches then accepts the logout request.
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	challenge := r.URL.Query().Get("logout_challenge")
+	if challenge == "" {
+		s.fail(w, http.StatusBadRequest, "missing logout_challenge", nil)
+		return
+	}
+	resolved, err := s.Hydra.GetLogoutRequest(r.Context(), challenge)
+	if err != nil {
+		s.fail(w, http.StatusBadGateway, "could not fetch logout request", err)
+		return
+	}
+	redirect, err := s.Hydra.AcceptLogout(r.Context(), resolved)
+	if err != nil {
+		s.fail(w, http.StatusBadGateway, "could not accept logout", err)
+		return
+	}
+	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
+// localeLink is one entry in the language switcher.
+type localeLink struct {
+	Code string
+	URL  string
+}
+
+// renderLogin renders the login form, resolving the locale and (when chosen via
+// ?_locale) persisting it to a cookie.
+func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, challenge, login, errKey string, uiLocales []string, status int) {
+	param := r.URL.Query().Get("_locale")
+	locale := s.Catalog.Resolve(param, uiLocales, s.readLocaleCookie(r))
+	if param != "" && s.Catalog.Supported(param) {
+		s.setLocaleCookie(w, locale)
+	}
+
+	var errMsg string
+	if errKey != "" {
+		errMsg = s.Catalog.T(locale, errKey)
+	}
+
+	links := make([]localeLink, 0, len(s.Catalog.Locales()))
+	for _, code := range s.Catalog.Locales() {
+		q := url.Values{"login_challenge": {challenge}, "_locale": {code}}
+		links = append(links, localeLink{Code: code, URL: "/login?" + q.Encode()})
+	}
+
+	data := map[string]any{
+		"Locale":     locale,
+		"T":          func(key string) string { return s.Catalog.T(locale, key) },
+		"StaticPath": staticPath,
+		"Challenge":  challenge,
+		"CSRFToken":  s.csrfToken(challenge),
+		"Login":      login,
+		"Error":      errMsg,
+		"Locales":    links,
+	}
+	if err := s.Renderer.Render(w, status, "login.html.tmpl", data); err != nil {
+		s.fail(w, http.StatusInternalServerError, "render login", err)
+	}
+}

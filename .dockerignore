@@ -1,0 +1,5 @@
+.git
+*_test.go
+/tmp
+README.md
+examples/

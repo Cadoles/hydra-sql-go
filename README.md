@@ -1,0 +1,88 @@
+# hydra-sql-go
+
+A stateless [LoginApp](https://www.ory.sh/docs/hydra/concepts/login) for the
+[Ory Hydra](https://github.com/ory/hydra) OAuth2/OIDC server. It authenticates a
+user against a SQL database and drives Hydra's login → consent → logout flow.
+
+Go reimplementation of the PHP/Symfony `hydra-sql` app.
+
+## How it differs from the original
+
+- **Stateless** — no server-side session. The `login_challenge` rides the URL,
+  and user attributes travel login → consent through Hydra's `context` field.
+- **Official SDK** — talks to Hydra via `github.com/ory/hydra-client-go/v26`.
+- **Pinned hash algorithms** — password verification only consults the
+  configured `ALLOWED_HASH_ALGOS` allowlist (the PHP app tried *every* algorithm).
+- **Constant-time miss** — a dummy verify runs when the user does not exist, so
+  timing does not leak account existence.
+- **Single login handler** — authentication and login-accept happen in one POST;
+  the original's `/` and `/connect/login-accept` redirects are gone.
+- **Redis is optional** — used only as a rate-limit counter.
+
+## Flow
+
+```
+Hydra → GET /login?login_challenge=…   show form (or accept if Hydra can skip)
+POST /login                            authenticate → accept login (subject + context=attrs) → 303
+Hydra → GET /consent?consent_challenge=…  forward context attrs into id_token → 303
+Hydra → GET /logout?logout_challenge=…    accept logout → 303
+GET /health
+```
+
+Point Hydra's `urls.login` at `…/login` and `urls.consent` at `…/consent`.
+
+## Configuration
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HYDRA_ADMIN_BASE_URL` | — | **required** — Hydra admin API |
+| `BASE_URL` | `http://localhost:8080` | this app's external URL (https → Secure cookies) |
+| `DSN_REMOTE_DATABASE` | — | **required** — `postgres://…` or `mysql://…` |
+| `DB_USER` / `DB_PASSWORD` | — | fill credentials when the DSN omits them |
+| `SECURITY_PATTERN` | empty (password only) | order of `password,salt,pepper` |
+| `PEPPER` | — | secret appended per the pattern |
+| `ALLOWED_HASH_ALGOS` | `ssha,bcrypt,sha256,sha512` | enabled verifiers, priority order |
+| `APP_LOCALES` | `fr,en` | available locales |
+| `DEFAULT_LOCALE` | `fr` | |
+| `APP_SECRET` | — | **required** — signs CSRF + locale cookies |
+| `TEMPLATES_DIR` / `STATIC_DIR` / `TRANSLATIONS_DIR` | `/app/web/...`, `/app/translations` | override dirs |
+| `REDIS_DSN` | — | optional, rate limiting only |
+| `LISTEN_ADDR` | `:8080` | |
+
+### Database schema
+
+These env vars map the query to your table (defaults match the example dataset):
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `LOGIN_COLUMN_NAME` | `email` | |
+| `PASSWORD_COLUMN_NAME` | `password` | |
+| `SALT_COLUMN_NAME` | `salt` | empty = no salt column |
+| `TABLE_NAME` | `usager` | |
+| `DATA_TO_FETCH` | `email,lastname,firstname` | comma list → id_token claims |
+| `SUBJECT_REWRITE_EXPRESSION` | empty (subject = login) | [expr-lang](https://expr-lang.org/), e.g. `firstname + "." + lastname + "@example.com"` |
+
+> The subject expression uses expr-lang (`+` for concatenation), not Symfony
+> ExpressionLanguage (`~`). Migrate expressions accordingly.
+
+## Build & run
+
+```bash
+go build ./... && go test ./...
+docker build -t hydra-sql-go .
+```
+
+## Extending the image (templates / styles / translations)
+
+Default assets ship on disk; the overlay filesystem serves any file you place at
+the same path and falls back to the embedded default for the rest. Override just
+what you need:
+
+```dockerfile
+FROM hydra-sql-go:latest
+COPY my-style.css      /app/web/static/style.css
+COPY login.html.tmpl   /app/web/templates/login.html.tmpl
+COPY messages.fr.json  /app/translations/messages.fr.json
+```
+
+A working example lives in [`examples/custom-theme`](examples/custom-theme).

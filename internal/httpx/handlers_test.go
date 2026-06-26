@@ -1,0 +1,239 @@
+package httpx
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/assets"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
+)
+
+// --- fakes ---
+
+type fakeHydra struct {
+	login            *hydra.LoginRequest
+	consent          *hydra.ConsentRequest
+	acceptLoginCtx   interface{}
+	acceptLoginSub   string
+	acceptConsentTok interface{}
+}
+
+func (f *fakeHydra) GetLoginRequest(context.Context, string) (*hydra.LoginRequest, error) {
+	return f.login, nil
+}
+func (f *fakeHydra) AcceptLogin(_ context.Context, _, subject string, ctxData interface{}) (string, error) {
+	f.acceptLoginSub = subject
+	f.acceptLoginCtx = ctxData
+	return "http://hydra/after-login", nil
+}
+func (f *fakeHydra) GetConsentRequest(context.Context, string) (*hydra.ConsentRequest, error) {
+	return f.consent, nil
+}
+func (f *fakeHydra) AcceptConsent(_ context.Context, _ string, _ []string, idToken interface{}) (string, error) {
+	f.acceptConsentTok = idToken
+	return "http://hydra/after-consent", nil
+}
+func (f *fakeHydra) GetLogoutRequest(_ context.Context, c string) (string, error) { return c, nil }
+func (f *fakeHydra) AcceptLogout(context.Context, string) (string, error) {
+	return "http://hydra/after-logout", nil
+}
+
+type fakeRepo struct {
+	creds *auth.Credentials
+	err   error
+}
+
+func (f fakeRepo) FetchByLogin(context.Context, string) (*auth.Credentials, error) {
+	return f.creds, f.err
+}
+
+type fakeVerifier struct{ ok bool }
+
+func (f fakeVerifier) Verify(_, _, _ string) bool { return f.ok }
+func (f fakeVerifier) VerifyDummy(string) bool    { return false }
+
+// --- harness ---
+
+func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) *Server {
+	t.Helper()
+	trFS, _ := assets.Defaults("translations")
+	cat, err := i18n.Load(trFS, []string{"fr", "en"}, "fr")
+	if err != nil {
+		t.Fatalf("catalog: %v", err)
+	}
+	tmplFS, _ := assets.Defaults("templates")
+	rnd, err := render.New(tmplFS)
+	if err != nil {
+		t.Fatalf("renderer: %v", err)
+	}
+	subj, _ := subject.New("")
+	return New(Deps{
+		Config:   &config.Config{AppSecret: "test-secret-test-secret-test-sec", BaseURL: "http://localhost:8080"},
+		Hydra:    h,
+		Auth:     auth.NewAuthenticator(repo, fakeVerifier{ok: ok}),
+		Subject:  subj,
+		Catalog:  cat,
+		Renderer: rnd,
+		Captcha:  captcha.Noop{},
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+}
+
+func TestLoginGETMissingChallenge(t *testing.T) {
+	s := newServer(t, &fakeHydra{}, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestLoginGETRendersForm(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1", Skip: false}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `value="c1"`) {
+		t.Error("form missing challenge")
+	}
+	if !strings.Contains(rec.Body.String(), `name="csrf_token"`) {
+		t.Error("form missing CSRF token field")
+	}
+}
+
+func TestLoginGETSkipAcceptsImmediately(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1", Skip: true, Subject: "subj-x"}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", rec.Code)
+	}
+	if fh.acceptLoginSub != "subj-x" {
+		t.Errorf("accepted subject = %q", fh.acceptLoginSub)
+	}
+}
+
+func TestLoginPOSTRejectsBadCSRF(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	form := url.Values{"login_challenge": {"c1"}, "csrf_token": {"garbage"}, "login": {"a"}, "password": {"p"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestLoginPOSTSuccessAcceptsWithContext(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	repo := fakeRepo{creds: &auth.Credentials{HashedPassword: "h", Attributes: map[string]string{"email": "a@b.c"}}}
+	s := newServer(t, fh, repo, true)
+
+	form := url.Values{
+		"login_challenge": {"c1"},
+		"csrf_token":      {s.csrfToken("c1")},
+		"login":           {"a@b.c"},
+		"password":        {"123456"},
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", rec.Code)
+	}
+	if rec.Header().Get("Location") != "http://hydra/after-login" {
+		t.Errorf("redirect = %q", rec.Header().Get("Location"))
+	}
+	attrs, ok := fh.acceptLoginCtx.(map[string]string)
+	if !ok || attrs["email"] != "a@b.c" {
+		t.Errorf("context attrs not forwarded: %#v", fh.acceptLoginCtx)
+	}
+	if fh.acceptLoginSub != "a@b.c" {
+		t.Errorf("subject = %q, want login (no rewrite expr)", fh.acceptLoginSub)
+	}
+}
+
+func TestLoginPOSTBadCredentialsRerenders(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, false)
+
+	form := url.Values{
+		"login_challenge": {"c1"},
+		"csrf_token":      {s.csrfToken("c1")},
+		"login":           {"a@b.c"},
+		"password":        {"wrong"},
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 re-render", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "Identifiant ou mot de passe incorrect") {
+		t.Error("missing login error message")
+	}
+	if !strings.Contains(rec.Body.String(), `value="a@b.c"`) {
+		t.Error("login not preserved on re-render")
+	}
+}
+
+func TestConsentForwardsContext(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{
+		Challenge:      "cons1",
+		RequestedScope: []string{"openid"},
+		Context:        map[string]interface{}{"email": "a@b.c"},
+	}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	tok, ok := fh.acceptConsentTok.(map[string]interface{})
+	if !ok || tok["email"] != "a@b.c" {
+		t.Errorf("id_token context not forwarded: %#v", fh.acceptConsentTok)
+	}
+}
+
+func TestLogoutFlow(t *testing.T) {
+	s := newServer(t, &fakeHydra{}, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/logout?logout_challenge=lo1", nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if rec.Header().Get("Location") != "http://hydra/after-logout" {
+		t.Errorf("redirect = %q", rec.Header().Get("Location"))
+	}
+}
+
+func TestHealth(t *testing.T) {
+	s := newServer(t, &fakeHydra{}, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "healthy" {
+		t.Fatalf("health = %d %q", rec.Code, rec.Body.String())
+	}
+}

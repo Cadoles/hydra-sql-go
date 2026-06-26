@@ -1,0 +1,10 @@
+{
+  "title": "Connexion CUSTOM",
+  "signin": "Se connecter CUSTOM",
+  "login_label": "Identifiant",
+  "password_label": "Mot de passe",
+  "submit": "Se connecter",
+  "error_login": "Identifiant ou mot de passe incorrect",
+  "error_altcha": "Captcha echoue",
+  "error_technical": "Erreur technique"
+}
