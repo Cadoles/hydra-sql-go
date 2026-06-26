@@ -128,4 +128,4 @@ this app into the hydra-dev stack.
   | Secret | Use |
   | --- | --- |
   | `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | login to reg.cadoles.com |
-  | `GITEA_TOKEN` | token with repo write to create the release |
+  | `RELEASE_TOKEN` | token with repo write to create the release |

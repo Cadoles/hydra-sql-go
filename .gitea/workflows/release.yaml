@@ -61,12 +61,12 @@ jobs:
 
       - name: Create Gitea release
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           BODY: ${{ steps.changelog.outputs.body }}
         run: |
           curl -sSf -X POST \
             "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/releases" \
-            -H "Authorization: token ${GITEA_TOKEN}" \
+            -H "Authorization: token ${RELEASE_TOKEN}" \
             -H "Content-Type: application/json" \
             -d "$(jq -n \
               --arg tag "$GITHUB_REF_NAME" \
