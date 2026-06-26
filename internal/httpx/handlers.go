@@ -88,6 +88,7 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, auth.ErrTechnical):
 		s.Logger.Error("authentication technical error", "err", err)
+		s.Reporter.Capture(err)
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}
@@ -95,6 +96,7 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	subj, err := s.Subject.Build(u.Login, u.Attributes)
 	if err != nil {
 		s.Logger.Error("subject build", "err", err)
+		s.Reporter.Capture(err)
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}
@@ -103,6 +105,7 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, subj, u.Attributes)
 	if err != nil {
 		s.Logger.Error("accept login", "err", err)
+		s.Reporter.Capture(err)
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}

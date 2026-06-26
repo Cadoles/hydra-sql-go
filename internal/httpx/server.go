@@ -19,6 +19,7 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/obs"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
@@ -40,6 +41,7 @@ type Deps struct {
 	Renderer *render.Renderer
 	Captcha  captcha.Verifier
 	Limiter  ratelimit.Limiter
+	Reporter obs.Reporter
 	Static   http.Handler
 	Logger   *slog.Logger
 }
@@ -54,6 +56,9 @@ type Server struct {
 
 // New builds a Server. The cookie signing key is derived from the app secret.
 func New(d Deps) *Server {
+	if d.Reporter == nil {
+		d.Reporter = obs.Noop{}
+	}
 	key := sha256.Sum256([]byte(d.Config.AppSecret))
 	return &Server{
 		Deps:           d,
@@ -89,6 +94,9 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) fail(w http.ResponseWriter, status int, msg string, err error) {
 	if err != nil {
 		s.Logger.Error(msg, "err", err, "status", status)
+		if status >= 500 {
+			s.Reporter.Capture(err)
+		}
 	}
 	http.Error(w, msg, status)
 }

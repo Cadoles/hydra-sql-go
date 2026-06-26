@@ -58,6 +58,10 @@ type Config struct {
 	// Secret used to sign cookies (CSRF token, locale).
 	AppSecret string `env:"APP_SECRET,required"`
 
+	// Optional Sentry error reporting.
+	SentryDSN         string `env:"SENTRY_DSN"`
+	SentryEnvironment string `env:"SENTRY_ENVIRONMENT"`
+
 	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:","`
 	Version        string   `env:"VERSION"`
 

@@ -25,6 +25,7 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/httpx"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/obs"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
@@ -48,6 +49,12 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+
+	reporter, flush, err := obs.Init(cfg.SentryDSN, cfg.SentryEnvironment, cfg.Version)
+	if err != nil {
+		return fmt.Errorf("init sentry: %w", err)
+	}
+	defer flush()
 
 	// Overlay filesystems: on-disk overrides layered over embedded defaults.
 	tmplFS, err := overlay(cfg.TemplatesDir, "templates")
@@ -104,6 +111,7 @@ func run(logger *slog.Logger) error {
 		Renderer: renderer,
 		Captcha:  captchaVerifier,
 		Limiter:  limiter,
+		Reporter: reporter,
 		Static:   http.FileServer(http.FS(staticFS)),
 		Logger:   logger,
 	}).Routes()
