@@ -229,6 +229,55 @@ func TestLogoutFlow(t *testing.T) {
 	}
 }
 
+// fakeAltcha implements both Verifier and Challenger.
+type fakeAltcha struct{ ok bool }
+
+func (f fakeAltcha) Verify(context.Context, string) bool       { return f.ok }
+func (f fakeAltcha) Challenge(context.Context) (string, error) { return `{"challenge":"x"}`, nil }
+
+func newServerAltcha(t *testing.T, captchaOK bool) *Server {
+	t.Helper()
+	s := newServer(t, &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}},
+		fakeRepo{creds: &auth.Credentials{HashedPassword: "h", Attributes: map[string]string{"email": "a@b.c"}}}, true)
+	s.Config.AltchaEnabled = true
+	s.Captcha = fakeAltcha{ok: captchaOK}
+	return s
+}
+
+func TestLoginGETRendersAltchaWidget(t *testing.T) {
+	s := newServerAltcha(t, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
+	if !strings.Contains(rec.Body.String(), "<altcha-widget") {
+		t.Error("altcha widget not rendered when enabled")
+	}
+	if !strings.Contains(rec.Body.String(), `{&#34;challenge&#34;:&#34;x&#34;}`) {
+		t.Errorf("challenge json not embedded; body: %s", rec.Body.String())
+	}
+}
+
+func TestLoginPOSTFailsOnBadCaptcha(t *testing.T) {
+	s := newServerAltcha(t, false) // captcha rejects
+	form := url.Values{
+		"login_challenge": {"c1"},
+		"csrf_token":      {s.csrfToken("c1")},
+		"login":           {"a@b.c"},
+		"password":        {"123456"},
+		"altcha":          {"sol"},
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 rerender", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "captcha") {
+		t.Error("expected altcha error message")
+	}
+}
+
 func TestHealth(t *testing.T) {
 	s := newServer(t, &fakeHydra{}, fakeRepo{}, true)
 	rec := httptest.NewRecorder()

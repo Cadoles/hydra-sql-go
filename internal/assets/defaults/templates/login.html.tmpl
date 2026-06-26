@@ -22,8 +22,21 @@
       <label for="password">{{ call .T "password_label" }}</label>
       <input type="password" id="password" name="password" required>
 
+      {{ if .Altcha.Enabled }}
+      <altcha-widget
+        name="altcha"
+        challengejson="{{ .Altcha.ChallengeJSON }}"
+        workers="{{ .Altcha.Workers }}"
+        delay="{{ .Altcha.Delay }}"
+        strings="{{ .Altcha.Strings }}"></altcha-widget>
+      {{ end }}
+
       <button type="submit">{{ call .T "submit" }}</button>
     </form>
+
+    {{ if .Altcha.Enabled }}
+    <script async defer type="module" src="{{ .Altcha.Script }}"></script>
+    {{ end }}
 
     {{ if .Locales }}
     <div class="locales">

@@ -6,5 +6,11 @@
   "submit": "Se connecter",
   "error_login": "Identifiant ou mot de passe incorrect",
   "error_altcha": "La vérification du captcha a échoué, veuillez réessayer",
-  "error_technical": "Une erreur technique est survenue, veuillez réessayer plus tard"
+  "error_technical": "Une erreur technique est survenue, veuillez réessayer plus tard",
+  "altcha_label": "Je ne suis pas un robot",
+  "altcha_verifying": "Vérification…",
+  "altcha_verified": "Vérifié",
+  "altcha_waitalert": "Vérification en cours, veuillez patienter…",
+  "altcha_error": "Échec de la vérification",
+  "altcha_expired": "Vérification expirée, veuillez réessayer"
 }

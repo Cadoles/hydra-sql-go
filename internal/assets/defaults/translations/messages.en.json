@@ -6,5 +6,11 @@
   "submit": "Sign in",
   "error_login": "Incorrect login or password",
   "error_altcha": "Captcha verification failed, please try again",
-  "error_technical": "A technical error happened, please try again later"
+  "error_technical": "A technical error happened, please try again later",
+  "altcha_label": "I'm not a robot",
+  "altcha_verifying": "Verifying…",
+  "altcha_verified": "Verified",
+  "altcha_waitalert": "Verifying, please wait…",
+  "altcha_error": "Verification failed",
+  "altcha_expired": "Verification expired, please retry"
 }

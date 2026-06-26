@@ -83,6 +83,11 @@ func run(logger *slog.Logger) error {
 	}
 	defer func() { _ = repo.Close() }()
 
+	var captchaVerifier captcha.Verifier = captcha.Noop{}
+	if cfg.AltchaEnabled {
+		captchaVerifier = captcha.NewAltcha(cfg.AltchaHost, cfg.AltchaBaseURL, 10*time.Second)
+	}
+
 	srvHandler := httpx.New(httpx.Deps{
 		Config:   cfg,
 		Hydra:    hydra.New(cfg.HydraAdminBaseURL, 10*time.Second),
@@ -90,7 +95,7 @@ func run(logger *slog.Logger) error {
 		Subject:  subjectBuilder,
 		Catalog:  catalog,
 		Renderer: renderer,
-		Captcha:  captcha.Noop{}, // real Altcha wired in phase 2
+		Captcha:  captchaVerifier,
 		Static:   http.FileServer(http.FS(staticFS)),
 		Logger:   logger,
 	}).Routes()

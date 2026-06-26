@@ -43,9 +43,12 @@ type Config struct {
 	RedisDSN string `env:"REDIS_DSN"`
 
 	// Altcha captcha
-	AltchaEnabled bool   `env:"ALTCHA_ENABLED" envDefault:"true"`
-	AltchaHost    string `env:"ALTCHA_HOST"`
-	AltchaBaseURL string `env:"ALTCHA_BASE_URL"`
+	AltchaEnabled      bool   `env:"ALTCHA_ENABLED" envDefault:"true"`
+	AltchaHost         string `env:"ALTCHA_HOST"`
+	AltchaBaseURL      string `env:"ALTCHA_BASE_URL"`
+	AltchaWorkers      int    `env:"ALTCHA_WORKERS" envDefault:"8"`
+	AltchaDelay        int    `env:"ALTCHA_DELAY" envDefault:"100"`
+	AltchaWidgetScript string `env:"ALTCHA_WIDGET_SCRIPT" envDefault:"https://cdn.jsdelivr.net/npm/altcha/dist/altcha.min.js"`
 
 	// Secret used to sign cookies (CSRF token, locale).
 	AppSecret string `env:"APP_SECRET,required"`
@@ -99,6 +102,9 @@ func (c *Config) Validate() error {
 	}
 	if len(c.AllowedHashAlgos) == 0 {
 		return fmt.Errorf("ALLOWED_HASH_ALGOS must list at least one algorithm")
+	}
+	if c.AltchaEnabled && c.AltchaHost == "" {
+		return fmt.Errorf("ALTCHA_HOST is required when ALTCHA_ENABLED is true")
 	}
 	return nil
 }

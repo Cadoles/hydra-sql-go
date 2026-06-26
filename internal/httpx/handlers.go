@@ -1,11 +1,14 @@
 package httpx
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
 )
 
 // loginGET shows the form, or accepts immediately when Hydra says it can skip.
@@ -173,8 +176,45 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, challenge, 
 		"Login":      login,
 		"Error":      errMsg,
 		"Locales":    links,
+		"Altcha":     s.altchaView(r.Context(), locale),
 	}
 	if err := s.Renderer.Render(w, status, "login.html.tmpl", data); err != nil {
 		s.fail(w, http.StatusInternalServerError, "render login", err)
+	}
+}
+
+// altchaView builds the template data for the captcha widget. Disabled unless
+// ALTCHA_ENABLED and the verifier can supply a challenge.
+func (s *Server) altchaView(ctx context.Context, locale string) map[string]any {
+	view := map[string]any{"Enabled": false}
+	if !s.Config.AltchaEnabled {
+		return view
+	}
+	ch, ok := s.Captcha.(captcha.Challenger)
+	if !ok {
+		return view
+	}
+	challenge, err := ch.Challenge(ctx)
+	if err != nil {
+		s.Logger.Error("altcha challenge", "err", err)
+		return view
+	}
+
+	strings, _ := json.Marshal(map[string]string{
+		"label":     s.Catalog.T(locale, "altcha_label"),
+		"verifying": s.Catalog.T(locale, "altcha_verifying"),
+		"verified":  s.Catalog.T(locale, "altcha_verified"),
+		"waitAlert": s.Catalog.T(locale, "altcha_waitalert"),
+		"error":     s.Catalog.T(locale, "altcha_error"),
+		"expired":   s.Catalog.T(locale, "altcha_expired"),
+	})
+
+	return map[string]any{
+		"Enabled":       true,
+		"ChallengeJSON": challenge,
+		"Script":        s.Config.AltchaWidgetScript,
+		"Workers":       s.Config.AltchaWorkers,
+		"Delay":         s.Config.AltchaDelay,
+		"Strings":       string(strings),
 	}
 }
