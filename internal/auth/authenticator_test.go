@@ -59,6 +59,25 @@ func TestAuthenticateUserNotFoundRunsDummy(t *testing.T) {
 	}
 }
 
+func TestAttributesFor(t *testing.T) {
+	repo := fakeRepo{creds: &Credentials{HashedPassword: "h", Attributes: map[string]string{"email": "a@b.c"}}}
+	a := NewAuthenticator(repo, &fakeVerifier{})
+	attrs, err := a.AttributesFor(context.Background(), "A@B.C")
+	if err != nil {
+		t.Fatalf("AttributesFor: %v", err)
+	}
+	if attrs["email"] != "a@b.c" {
+		t.Errorf("attrs = %v", attrs)
+	}
+}
+
+func TestAttributesForNotFound(t *testing.T) {
+	a := NewAuthenticator(fakeRepo{err: ErrUserNotFound}, &fakeVerifier{})
+	if _, err := a.AttributesFor(context.Background(), "ghost"); !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("err = %v, want ErrUserNotFound", err)
+	}
+}
+
 func TestAuthenticateTechnicalError(t *testing.T) {
 	a := NewAuthenticator(fakeRepo{err: errors.New("db down")}, &fakeVerifier{})
 	if _, err := a.Authenticate(context.Background(), "a", "pw"); !errors.Is(err, ErrTechnical) {

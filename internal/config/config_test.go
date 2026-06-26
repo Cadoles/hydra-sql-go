@@ -46,3 +46,46 @@ func TestHydraAPIPathPrefixResolution(t *testing.T) {
 		}
 	})
 }
+
+func TestClaimScopesDefault(t *testing.T) {
+	baseEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ClaimScopes["email"] != "email" {
+		t.Errorf("default email mapping = %q, want email", cfg.ClaimScopes["email"])
+	}
+}
+
+func TestClaimScopesParse(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("CLAIM_SCOPES", "email:email, lastname:profile ,firstname:profile,bad")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"email": "email", "lastname": "profile", "firstname": "profile"}
+	for k, v := range want {
+		if cfg.ClaimScopes[k] != v {
+			t.Errorf("ClaimScopes[%q] = %q, want %q", k, cfg.ClaimScopes[k], v)
+		}
+	}
+	if _, ok := cfg.ClaimScopes["bad"]; ok {
+		t.Error("malformed entry without colon should be skipped")
+	}
+}
+
+func TestAuthAMRDefault(t *testing.T) {
+	baseEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.AuthAMR) != 1 || cfg.AuthAMR[0] != "pwd" {
+		t.Errorf("AuthAMR = %v, want [pwd]", cfg.AuthAMR)
+	}
+	if !cfg.ConsentRemember {
+		t.Error("ConsentRemember should default true")
+	}
+}

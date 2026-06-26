@@ -19,22 +19,43 @@ type LoginRequest struct {
 	Skip      bool
 	Subject   string
 	UiLocales []string
+	LoginHint string // OIDC login_hint, used to prefill the username field
 }
 
 // ConsentRequest is the subset of Hydra's consent request the app cares about.
 // Context carries whatever was stashed at login accept (the user attributes).
 type ConsentRequest struct {
-	Challenge      string
-	RequestedScope []string
-	Context        interface{}
+	Challenge                    string
+	RequestedScope               []string
+	RequestedAccessTokenAudience []string
+	Context                      interface{}
+}
+
+// LoginAccept is the data sent when accepting a login request.
+type LoginAccept struct {
+	Subject     string
+	Context     interface{} // round-trips to the consent request (user attributes)
+	Remember    bool
+	RememberFor int64
+	AMR         []string // authentication methods references, e.g. ["pwd"]
+	ACR         string   // authentication context class reference
+}
+
+// ConsentAccept is the data sent when accepting a consent request.
+type ConsentAccept struct {
+	GrantScope    []string
+	GrantAudience []string
+	IDToken       interface{} // session.id_token claims
+	Remember      bool
+	RememberFor   int64
 }
 
 // Client is the behavior the app needs from Hydra's admin API.
 type Client interface {
 	GetLoginRequest(ctx context.Context, challenge string) (*LoginRequest, error)
-	AcceptLogin(ctx context.Context, challenge, subject string, ctxData interface{}, remember bool, rememberFor int64) (redirectTo string, err error)
+	AcceptLogin(ctx context.Context, challenge string, accept LoginAccept) (redirectTo string, err error)
 	GetConsentRequest(ctx context.Context, challenge string) (*ConsentRequest, error)
-	AcceptConsent(ctx context.Context, challenge string, grantScope []string, idToken interface{}) (redirectTo string, err error)
+	AcceptConsent(ctx context.Context, challenge string, accept ConsentAccept) (redirectTo string, err error)
 	GetLogoutRequest(ctx context.Context, challenge string) (resolvedChallenge string, err error)
 	AcceptLogout(ctx context.Context, challenge string) (redirectTo string, err error)
 }
@@ -87,18 +108,25 @@ func (c *SDKClient) GetLoginRequest(ctx context.Context, challenge string) (*Log
 	}
 	if oidc, ok := req.GetOidcContextOk(); ok && oidc != nil {
 		out.UiLocales = oidc.GetUiLocales()
+		out.LoginHint = oidc.GetLoginHint()
 	}
 	return out, nil
 }
 
-func (c *SDKClient) AcceptLogin(ctx context.Context, challenge, subject string, ctxData interface{}, remember bool, rememberFor int64) (string, error) {
-	body := ory.NewAcceptOAuth2LoginRequest(subject)
-	body.SetRemember(remember)
-	if rememberFor > 0 {
-		body.SetRememberFor(rememberFor)
+func (c *SDKClient) AcceptLogin(ctx context.Context, challenge string, accept LoginAccept) (string, error) {
+	body := ory.NewAcceptOAuth2LoginRequest(accept.Subject)
+	body.SetRemember(accept.Remember)
+	if accept.RememberFor > 0 {
+		body.SetRememberFor(accept.RememberFor)
 	}
-	if ctxData != nil {
-		body.SetContext(ctxData)
+	if accept.Context != nil {
+		body.SetContext(accept.Context)
+	}
+	if len(accept.AMR) > 0 {
+		body.SetAmr(accept.AMR)
+	}
+	if accept.ACR != "" {
+		body.SetAcr(accept.ACR)
 	}
 	redirect, resp, err := c.api.AcceptOAuth2LoginRequest(ctx).
 		LoginChallenge(challenge).
@@ -116,16 +144,24 @@ func (c *SDKClient) GetConsentRequest(ctx context.Context, challenge string) (*C
 		return nil, err
 	}
 	return &ConsentRequest{
-		Challenge:      req.GetChallenge(),
-		RequestedScope: req.GetRequestedScope(),
-		Context:        req.GetContext(),
+		Challenge:                    req.GetChallenge(),
+		RequestedScope:               req.GetRequestedScope(),
+		RequestedAccessTokenAudience: req.GetRequestedAccessTokenAudience(),
+		Context:                      req.GetContext(),
 	}, nil
 }
 
-func (c *SDKClient) AcceptConsent(ctx context.Context, challenge string, grantScope []string, idToken interface{}) (string, error) {
+func (c *SDKClient) AcceptConsent(ctx context.Context, challenge string, accept ConsentAccept) (string, error) {
 	body := ory.NewAcceptOAuth2ConsentRequest()
-	body.SetGrantScope(grantScope)
-	body.SetSession(ory.AcceptOAuth2ConsentRequestSession{IdToken: idToken})
+	body.SetGrantScope(accept.GrantScope)
+	if len(accept.GrantAudience) > 0 {
+		body.SetGrantAccessTokenAudience(accept.GrantAudience)
+	}
+	body.SetSession(ory.AcceptOAuth2ConsentRequestSession{IdToken: accept.IDToken})
+	body.SetRemember(accept.Remember)
+	if accept.RememberFor > 0 {
+		body.SetRememberFor(accept.RememberFor)
+	}
 	redirect, resp, err := c.api.AcceptOAuth2ConsentRequest(ctx).
 		ConsentChallenge(challenge).
 		AcceptOAuth2ConsentRequest(*body).

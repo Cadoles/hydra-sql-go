@@ -25,28 +25,24 @@ import (
 // --- fakes ---
 
 type fakeHydra struct {
-	login               *hydra.LoginRequest
-	consent             *hydra.ConsentRequest
-	acceptLoginCtx      interface{}
-	acceptLoginSub      string
-	acceptLoginRemember bool
-	acceptConsentTok    interface{}
+	login         *hydra.LoginRequest
+	consent       *hydra.ConsentRequest
+	acceptLogin   hydra.LoginAccept
+	acceptConsent hydra.ConsentAccept
 }
 
 func (f *fakeHydra) GetLoginRequest(context.Context, string) (*hydra.LoginRequest, error) {
 	return f.login, nil
 }
-func (f *fakeHydra) AcceptLogin(_ context.Context, _, subject string, ctxData interface{}, remember bool, _ int64) (string, error) {
-	f.acceptLoginSub = subject
-	f.acceptLoginCtx = ctxData
-	f.acceptLoginRemember = remember
+func (f *fakeHydra) AcceptLogin(_ context.Context, _ string, accept hydra.LoginAccept) (string, error) {
+	f.acceptLogin = accept
 	return "http://hydra/after-login", nil
 }
 func (f *fakeHydra) GetConsentRequest(context.Context, string) (*hydra.ConsentRequest, error) {
 	return f.consent, nil
 }
-func (f *fakeHydra) AcceptConsent(_ context.Context, _ string, _ []string, idToken interface{}) (string, error) {
-	f.acceptConsentTok = idToken
+func (f *fakeHydra) AcceptConsent(_ context.Context, _ string, accept hydra.ConsentAccept) (string, error) {
+	f.acceptConsent = accept
 	return "http://hydra/after-consent", nil
 }
 func (f *fakeHydra) GetLogoutRequest(_ context.Context, c string) (string, error) { return c, nil }
@@ -84,7 +80,14 @@ func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) 
 	}
 	subj, _ := subject.New("")
 	return New(Deps{
-		Config:   &config.Config{AppSecret: "test-secret-test-secret-test-sec", BaseURL: "http://localhost:8080", RememberMeEnabled: true},
+		Config: &config.Config{
+			AppSecret:         "test-secret-test-secret-test-sec",
+			BaseURL:           "http://localhost:8080",
+			RememberMeEnabled: true,
+			AuthAMR:           []string{"pwd"},
+			ConsentRemember:   true,
+			ClaimScopes:       map[string]string{"email": "email", "lastname": "profile", "firstname": "profile"},
+		},
 		Hydra:    h,
 		Auth:     auth.NewAuthenticator(repo, fakeVerifier{ok: ok}),
 		Subject:  subj,
@@ -121,16 +124,56 @@ func TestLoginGETRendersForm(t *testing.T) {
 	}
 }
 
-func TestLoginGETSkipAcceptsImmediately(t *testing.T) {
-	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1", Skip: true, Subject: "subj-x"}}
-	s := newServer(t, fh, fakeRepo{}, true)
+func TestLoginGETSkipRepopulatesClaims(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1", Skip: true, Subject: "a@b.c"}}
+	repo := fakeRepo{creds: &auth.Credentials{HashedPassword: "h", Attributes: map[string]string{"email": "a@b.c"}}}
+	s := newServer(t, fh, repo, true)
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", rec.Code)
 	}
-	if fh.acceptLoginSub != "subj-x" {
-		t.Errorf("accepted subject = %q", fh.acceptLoginSub)
+	if fh.acceptLogin.Subject != "a@b.c" {
+		t.Errorf("accepted subject = %q", fh.acceptLogin.Subject)
+	}
+	attrs, ok := fh.acceptLogin.Context.(map[string]string)
+	if !ok || attrs["email"] != "a@b.c" {
+		t.Errorf("skip did not repopulate claims: %#v", fh.acceptLogin.Context)
+	}
+	if len(fh.acceptLogin.AMR) != 1 || fh.acceptLogin.AMR[0] != "pwd" {
+		t.Errorf("amr = %v", fh.acceptLogin.AMR)
+	}
+}
+
+func TestLoginGETSkipMissingUserStillAccepts(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1", Skip: true, Subject: "rewritten-subj"}}
+	s := newServer(t, fh, fakeRepo{err: auth.ErrUserNotFound}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", rec.Code)
+	}
+	if fh.acceptLogin.Context != nil {
+		t.Errorf("context should be nil on lookup miss, got %#v", fh.acceptLogin.Context)
+	}
+}
+
+func TestLoginGETPrefillsLoginHint(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1", LoginHint: "hint@example.com"}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
+	if !strings.Contains(rec.Body.String(), `value="hint@example.com"`) {
+		t.Error("login_hint not prefilled into the username field")
+	}
+}
+
+func TestLoginPOSTSetsAMR(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, true)
+	postLogin(t, s, nil)
+	if len(fh.acceptLogin.AMR) != 1 || fh.acceptLogin.AMR[0] != "pwd" {
+		t.Errorf("amr = %v, want [pwd]", fh.acceptLogin.AMR)
 	}
 }
 
@@ -169,12 +212,12 @@ func TestLoginPOSTSuccessAcceptsWithContext(t *testing.T) {
 	if rec.Header().Get("Location") != "http://hydra/after-login" {
 		t.Errorf("redirect = %q", rec.Header().Get("Location"))
 	}
-	attrs, ok := fh.acceptLoginCtx.(map[string]string)
+	attrs, ok := fh.acceptLogin.Context.(map[string]string)
 	if !ok || attrs["email"] != "a@b.c" {
-		t.Errorf("context attrs not forwarded: %#v", fh.acceptLoginCtx)
+		t.Errorf("context attrs not forwarded: %#v", fh.acceptLogin.Context)
 	}
-	if fh.acceptLoginSub != "a@b.c" {
-		t.Errorf("subject = %q, want login (no rewrite expr)", fh.acceptLoginSub)
+	if fh.acceptLogin.Subject != "a@b.c" {
+		t.Errorf("subject = %q, want login (no rewrite expr)", fh.acceptLogin.Subject)
 	}
 }
 
@@ -204,7 +247,36 @@ func TestLoginPOSTBadCredentialsRerenders(t *testing.T) {
 	}
 }
 
-func TestConsentForwardsContext(t *testing.T) {
+func TestConsentForwardsScopedClaimsAndAudience(t *testing.T) {
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{
+		Challenge:                    "cons1",
+		RequestedScope:               []string{"openid", "email"},
+		RequestedAccessTokenAudience: []string{"https://api"},
+		Context:                      map[string]interface{}{"email": "a@b.c", "firstname": "Jane"},
+	}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	tok, ok := fh.acceptConsent.IDToken.(map[string]string)
+	if !ok || tok["email"] != "a@b.c" {
+		t.Errorf("email claim missing: %#v", fh.acceptConsent.IDToken)
+	}
+	// firstname maps to profile, which was NOT granted → must be filtered out.
+	if _, leaked := tok["firstname"]; leaked {
+		t.Error("firstname leaked without profile scope")
+	}
+	if len(fh.acceptConsent.GrantAudience) != 1 || fh.acceptConsent.GrantAudience[0] != "https://api" {
+		t.Errorf("audience not granted: %v", fh.acceptConsent.GrantAudience)
+	}
+	if !fh.acceptConsent.Remember {
+		t.Error("consent should be remembered")
+	}
+}
+
+func TestConsentOpenidOnlyEmitsNoClaims(t *testing.T) {
 	fh := &fakeHydra{consent: &hydra.ConsentRequest{
 		Challenge:      "cons1",
 		RequestedScope: []string{"openid"},
@@ -213,12 +285,8 @@ func TestConsentForwardsContext(t *testing.T) {
 	s := newServer(t, fh, fakeRepo{}, true)
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	tok, ok := fh.acceptConsentTok.(map[string]interface{})
-	if !ok || tok["email"] != "a@b.c" {
-		t.Errorf("id_token context not forwarded: %#v", fh.acceptConsentTok)
+	if tok, _ := fh.acceptConsent.IDToken.(map[string]string); len(tok) != 0 {
+		t.Errorf("openid-only must emit no claims, got %v", tok)
 	}
 }
 
@@ -341,7 +409,7 @@ func TestRememberCheckboxChecked(t *testing.T) {
 	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
 	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, true) // RememberMeEnabled=true
 	postLogin(t, s, url.Values{"remember": {"1"}})
-	if !fh.acceptLoginRemember {
+	if !fh.acceptLogin.Remember {
 		t.Error("remember should be true when checkbox checked")
 	}
 }
@@ -350,7 +418,7 @@ func TestRememberCheckboxUnchecked(t *testing.T) {
 	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
 	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, true)
 	postLogin(t, s, nil) // no "remember" field = unchecked
-	if fh.acceptLoginRemember {
+	if fh.acceptLogin.Remember {
 		t.Error("remember should be false when checkbox unchecked")
 	}
 }
@@ -362,7 +430,7 @@ func TestRememberDisabledForcesValue(t *testing.T) {
 	s.Config.RememberMeForce = true
 	// Even though the form has no remember field, force makes it true.
 	postLogin(t, s, nil)
-	if !fh.acceptLoginRemember {
+	if !fh.acceptLogin.Remember {
 		t.Error("remember should be forced true when checkbox disabled + force")
 	}
 

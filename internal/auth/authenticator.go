@@ -78,6 +78,18 @@ func (a *Authenticator) Authenticate(ctx context.Context, login, password string
 	return &user.User{Login: login, Attributes: creds.Attributes}, nil
 }
 
+// AttributesFor fetches a user's attributes by login WITHOUT verifying a
+// password. Used to repopulate id_token claims when Hydra skips login (the user
+// is already authenticated). Returns ErrUserNotFound if the login is unknown —
+// e.g. when a subject_rewrite_expression makes the subject differ from the login.
+func (a *Authenticator) AttributesFor(ctx context.Context, login string) (map[string]string, error) {
+	creds, err := a.repo.FetchByLogin(ctx, strings.ToLower(login))
+	if err != nil {
+		return nil, err
+	}
+	return creds.Attributes, nil
+}
+
 // maybeRehash upgrades a legacy hash to bcrypt after a successful login.
 // Best-effort: any failure is logged but never fails the login.
 func (a *Authenticator) maybeRehash(ctx context.Context, login, password string, creds *Credentials) {

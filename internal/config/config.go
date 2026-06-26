@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -44,6 +45,17 @@ type Config struct {
 	RememberMeEnabled bool  `env:"REMEMBER_ME_ENABLED" envDefault:"true"`
 	RememberMeForce   bool  `env:"REMEMBER_ME_FORCE" envDefault:"false"`
 	RememberFor       int64 `env:"REMEMBER_FOR" envDefault:"0"`
+
+	// OIDC. AuthAMR/AuthACR are advertised on login accept. ConsentRemember lets
+	// Hydra cache the consent (and id_token session) so subsequent authorize
+	// flows can skip consent. ClaimScopes maps each data_to_fetch attribute to
+	// the scope that must be granted for it to appear in the id_token; parsed
+	// from CLAIM_SCOPES in Load (empty → default: email→email, others→profile).
+	AuthAMR            []string          `env:"AUTH_AMR" envSeparator:"," envDefault:"pwd"`
+	AuthACR            string            `env:"AUTH_ACR"`
+	ConsentRemember    bool              `env:"CONSENT_REMEMBER" envDefault:"true"`
+	ConsentRememberFor int64             `env:"CONSENT_REMEMBER_FOR" envDefault:"0"`
+	ClaimScopes        map[string]string `env:"-"`
 
 	// Localization
 	AppLocales    []string `env:"APP_LOCALES" envSeparator:"," envDefault:"fr,en"`
@@ -108,10 +120,34 @@ func Load() (*Config, error) {
 		cfg.HydraAPIPathPrefix = v
 	}
 
+	// CLAIM_SCOPES: "attr:scope,attr:scope". Default maps email→email; every
+	// other attribute defaults to the profile scope at filter time.
+	cfg.ClaimScopes = map[string]string{"email": "email"}
+	if v, ok := os.LookupEnv("CLAIM_SCOPES"); ok {
+		cfg.ClaimScopes = parseClaimScopes(v)
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// parseClaimScopes parses "attr:scope,attr2:scope2" into a map. Malformed
+// entries (no colon) are skipped.
+func parseClaimScopes(s string) map[string]string {
+	out := make(map[string]string)
+	for _, pair := range splitComma(s) {
+		k, v, found := strings.Cut(strings.TrimSpace(pair), ":")
+		if !found {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if k != "" && v != "" {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // Validate checks invariants that would otherwise blow up at request time.

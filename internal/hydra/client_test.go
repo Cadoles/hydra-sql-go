@@ -100,7 +100,9 @@ func TestAcceptLoginSendsSubjectRememberContext(t *testing.T) {
 	})
 
 	attrs := map[string]string{"email": "a@b.c", "firstname": "Al"}
-	redirect, err := c.AcceptLogin(context.Background(), "chal123", "subj-1", attrs, true, 3600)
+	redirect, err := c.AcceptLogin(context.Background(), "chal123", LoginAccept{
+		Subject: "subj-1", Context: attrs, Remember: true, RememberFor: 3600, AMR: []string{"pwd"},
+	})
 	if err != nil {
 		t.Fatalf("AcceptLogin: %v", err)
 	}
@@ -116,6 +118,9 @@ func TestAcceptLoginSendsSubjectRememberContext(t *testing.T) {
 	if body["remember_for"] != float64(3600) {
 		t.Errorf("remember_for = %v", body["remember_for"])
 	}
+	if amr, ok := body["amr"].([]interface{}); !ok || len(amr) != 1 || amr[0] != "pwd" {
+		t.Errorf("amr = %v, want [pwd]", body["amr"])
+	}
 	ctx, ok := body["context"].(map[string]interface{})
 	if !ok || ctx["email"] != "a@b.c" {
 		t.Errorf("context = %v", body["context"])
@@ -129,7 +134,7 @@ func TestAcceptLoginRememberFalseOmitsRememberFor(t *testing.T) {
 		_ = json.Unmarshal(raw, &body)
 		_ = json.NewEncoder(w).Encode(map[string]string{"redirect_to": "x"})
 	})
-	if _, err := c.AcceptLogin(context.Background(), "c", "s", nil, false, 0); err != nil {
+	if _, err := c.AcceptLogin(context.Background(), "c", LoginAccept{Subject: "s"}); err != nil {
 		t.Fatalf("AcceptLogin: %v", err)
 	}
 	if body["remember"] != false {
@@ -137,6 +142,9 @@ func TestAcceptLoginRememberFalseOmitsRememberFor(t *testing.T) {
 	}
 	if _, ok := body["remember_for"]; ok {
 		t.Errorf("remember_for should be omitted when 0, got %v", body["remember_for"])
+	}
+	if _, ok := body["amr"]; ok {
+		t.Errorf("amr should be omitted when empty, got %v", body["amr"])
 	}
 }
 
@@ -146,13 +154,14 @@ func TestConsentRoundTripsContext(t *testing.T) {
 		switch {
 		case r.URL.Path == "/admin/oauth2/auth/requests/consent" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"challenge":       "cons1",
-				"requested_scope": []string{"openid", "profile"},
-				"context":         map[string]interface{}{"email": "a@b.c"},
-				"client":          map[string]interface{}{"client_id": "c"},
-				"request_url":     "http://x",
-				"skip":            false,
-				"subject":         "subj-1",
+				"challenge":                       "cons1",
+				"requested_scope":                 []string{"openid", "profile"},
+				"requested_access_token_audience": []string{"https://api.example.com"},
+				"context":                         map[string]interface{}{"email": "a@b.c"},
+				"client":                          map[string]interface{}{"client_id": "c"},
+				"request_url":                     "http://x",
+				"skip":                            false,
+				"subject":                         "subj-1",
 			})
 		case r.URL.Path == "/admin/oauth2/auth/requests/consent/accept" && r.Method == http.MethodPut:
 			raw, _ := io.ReadAll(r.Body)
@@ -170,8 +179,16 @@ func TestConsentRoundTripsContext(t *testing.T) {
 	if len(cr.RequestedScope) != 2 {
 		t.Errorf("scope = %v", cr.RequestedScope)
 	}
+	if len(cr.RequestedAccessTokenAudience) != 1 || cr.RequestedAccessTokenAudience[0] != "https://api.example.com" {
+		t.Errorf("audience = %v", cr.RequestedAccessTokenAudience)
+	}
 
-	redirect, err := c.AcceptConsent(context.Background(), cr.Challenge, cr.RequestedScope, cr.Context)
+	redirect, err := c.AcceptConsent(context.Background(), cr.Challenge, ConsentAccept{
+		GrantScope:    cr.RequestedScope,
+		GrantAudience: cr.RequestedAccessTokenAudience,
+		IDToken:       cr.Context,
+		Remember:      true,
+	})
 	if err != nil {
 		t.Fatalf("AcceptConsent: %v", err)
 	}
@@ -182,6 +199,12 @@ func TestConsentRoundTripsContext(t *testing.T) {
 	idToken, _ := session["id_token"].(map[string]interface{})
 	if idToken["email"] != "a@b.c" {
 		t.Errorf("id_token did not carry context: %v", acceptBody["session"])
+	}
+	if aud, ok := acceptBody["grant_access_token_audience"].([]interface{}); !ok || len(aud) != 1 {
+		t.Errorf("grant_access_token_audience = %v", acceptBody["grant_access_token_audience"])
+	}
+	if acceptBody["remember"] != true {
+		t.Errorf("consent remember = %v, want true", acceptBody["remember"])
 	}
 }
 

@@ -54,6 +54,11 @@ technical_error, altcha_failed, rate_limited).
 | `REMEMBER_ME_ENABLED` | `true` | show the remember-me checkbox |
 | `REMEMBER_ME_FORCE` | `false` | when the checkbox is disabled, the forced remember value |
 | `REMEMBER_FOR` | `0` | seconds Hydra remembers the session (0 = Hydra default) |
+| `CLAIM_SCOPES` | `email:email` (rest→profile) | `attr:scope` map; a claim is sent only if its scope was granted |
+| `AUTH_AMR` | `pwd` | authentication methods references advertised on the id_token |
+| `AUTH_ACR` | — | authentication context class reference (optional) |
+| `CONSENT_REMEMBER` | `true` | let Hydra cache consent so subsequent authorizes skip it |
+| `CONSENT_REMEMBER_FOR` | `0` | seconds to remember consent (0 = Hydra default) |
 | `APP_SECRET` | — | **required** — signs CSRF + locale cookies |
 | `TEMPLATES_DIR` / `STATIC_DIR` / `TRANSLATIONS_DIR` | `/app/web/...`, `/app/translations` | override dirs |
 | `ALTCHA_ENABLED` | `true` | captcha on the login form |
@@ -81,6 +86,11 @@ These env vars map the query to your table (defaults match the example dataset):
 
 > The subject expression uses expr-lang (`+` for concatenation), not Symfony
 > ExpressionLanguage (`~`). Migrate expressions accordingly.
+>
+> Note: a configured `subject_rewrite_expression` makes the OIDC subject differ
+> from the login, so claims cannot be re-queried on a skipped (SSO/remember-me)
+> login. `CONSENT_REMEMBER=true` mitigates this by letting Hydra reuse the
+> previously issued id_token session.
 
 ## Build & run
 

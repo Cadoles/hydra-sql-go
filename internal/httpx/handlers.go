@@ -10,7 +10,9 @@ import (
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/metrics"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/oidc"
 )
 
 // loginGET shows the form, or accepts immediately when Hydra says it can skip.
@@ -28,9 +30,25 @@ func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Hydra already authenticated the user — accept without showing the form.
-	// No form here, so honor the forced flag (false when remember is opt-in).
+	// Repopulate the attributes (by subject) so the id_token keeps its claims on
+	// skip; on miss (e.g. rewritten subject) proceed without context.
 	if lr.Skip {
-		redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, lr.Subject, nil, s.Config.RememberMeForce, s.Config.RememberFor)
+		attrs, err := s.Auth.AttributesFor(r.Context(), lr.Subject)
+		if err != nil {
+			s.Logger.Warn("skip-login: could not repopulate attributes", "subject", lr.Subject, "err", err)
+		}
+		var ctxData interface{}
+		if len(attrs) > 0 {
+			ctxData = attrs
+		}
+		redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, hydra.LoginAccept{
+			Subject:     lr.Subject,
+			Context:     ctxData,
+			Remember:    s.Config.RememberMeForce, // no form here
+			RememberFor: s.Config.RememberFor,
+			AMR:         s.Config.AuthAMR,
+			ACR:         s.Config.AuthACR,
+		})
 		if err != nil {
 			s.fail(w, http.StatusBadGateway, "could not accept login", err)
 			return
@@ -39,7 +57,8 @@ func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.renderLogin(w, r, challenge, "", "", lr.UiLocales, http.StatusOK)
+	// Prefill the username from the OIDC login_hint when present.
+	s.renderLogin(w, r, challenge, lr.LoginHint, "", lr.UiLocales, http.StatusOK)
 }
 
 // loginPOST authenticates and, on success, accepts the login in the same
@@ -109,8 +128,14 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Carry the attributes to consent through Hydra's context field.
-	remember := s.rememberValue(r)
-	redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, subj, u.Attributes, remember, s.Config.RememberFor)
+	redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, hydra.LoginAccept{
+		Subject:     subj,
+		Context:     u.Attributes,
+		Remember:    s.rememberValue(r),
+		RememberFor: s.Config.RememberFor,
+		AMR:         s.Config.AuthAMR,
+		ACR:         s.Config.AuthACR,
+	})
 	if err != nil {
 		s.Logger.Error("accept login", "err", err)
 		s.Reporter.Capture(err)
@@ -123,8 +148,9 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
-// consent auto-grants the requested scope, forwarding the attributes stashed at
-// login (Hydra context) into the id_token.
+// consent auto-grants the requested scope and access-token audience, forwarding
+// the attributes stashed at login (Hydra context) into the id_token — filtered
+// so each claim only appears when its scope was granted.
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("consent_challenge")
 	if challenge == "" {
@@ -136,7 +162,17 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadGateway, "could not fetch consent request", err)
 		return
 	}
-	redirect, err := s.Hydra.AcceptConsent(r.Context(), cr.Challenge, cr.RequestedScope, cr.Context)
+
+	attrs := oidc.CoerceAttributes(cr.Context)
+	idToken := oidc.FilterClaims(attrs, cr.RequestedScope, s.Config.ClaimScopes)
+
+	redirect, err := s.Hydra.AcceptConsent(r.Context(), cr.Challenge, hydra.ConsentAccept{
+		GrantScope:    cr.RequestedScope,
+		GrantAudience: cr.RequestedAccessTokenAudience,
+		IDToken:       idToken,
+		Remember:      s.Config.ConsentRemember,
+		RememberFor:   s.Config.ConsentRememberFor,
+	})
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, "could not accept consent", err)
 		return
