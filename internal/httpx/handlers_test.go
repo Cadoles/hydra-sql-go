@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/assets"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
@@ -16,6 +17,7 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
 )
@@ -87,6 +89,7 @@ func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) 
 		Catalog:  cat,
 		Renderer: rnd,
 		Captcha:  captcha.Noop{},
+		Limiter:  ratelimit.Noop{},
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 }
@@ -275,6 +278,42 @@ func TestLoginPOSTFailsOnBadCaptcha(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "captcha") {
 		t.Error("expected altcha error message")
+	}
+}
+
+func TestLoginPOSTBlockedByRateLimit(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	// Failing verifier so each attempt is a recorded miss.
+	s := newServer(t, fh, fakeRepo{creds: &auth.Credentials{HashedPassword: "h"}}, false)
+	s.Limiter = ratelimit.NewMemory(2, time.Minute)
+
+	post := func() *httptest.ResponseRecorder {
+		form := url.Values{
+			"login_challenge": {"c1"},
+			"csrf_token":      {s.csrfToken("c1")},
+			"login":           {"a@b.c"},
+			"password":        {"wrong"},
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "203.0.113.10:1111"
+		s.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+
+	if post().Code != http.StatusOK {
+		t.Fatal("attempt 1 should re-render (200)")
+	}
+	if post().Code != http.StatusOK {
+		t.Fatal("attempt 2 should re-render (200)")
+	}
+	rec := post()
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("attempt 3 should be 429, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "Trop de tentatives") {
+		t.Error("expected rate-limit message")
 	}
 }
 

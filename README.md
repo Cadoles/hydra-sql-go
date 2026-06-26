@@ -46,7 +46,14 @@ Point Hydra's `urls.login` at `…/login` and `urls.consent` at `…/consent`.
 | `DEFAULT_LOCALE` | `fr` | |
 | `APP_SECRET` | — | **required** — signs CSRF + locale cookies |
 | `TEMPLATES_DIR` / `STATIC_DIR` / `TRANSLATIONS_DIR` | `/app/web/...`, `/app/translations` | override dirs |
-| `REDIS_DSN` | — | optional, rate limiting only |
+| `ALTCHA_ENABLED` | `true` | captcha on the login form |
+| `ALTCHA_HOST` | — | required when enabled — Altcha server origin |
+| `ALTCHA_BASE_URL` | — | optional path prefix |
+| `ALTCHA_WIDGET_SCRIPT` | jsDelivr CDN | widget JS module URL |
+| `RATE_LIMIT_MAX` | `3` | failed login attempts per IP+login; `0` disables |
+| `RATE_LIMIT_WINDOW` | `15m` | window after which the counter resets |
+| `REDIS_DSN` | — | optional; rate-limit counter shared across replicas |
+| `TRUSTED_PROXIES` | — | CIDRs/IPs whose `X-Forwarded-For` is trusted for client IP |
 | `LISTEN_ADDR` | `:8080` | |
 
 ### Database schema

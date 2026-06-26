@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -41,6 +42,10 @@ type Config struct {
 
 	// Optional Redis — used ONLY as a rate-limit counter when set.
 	RedisDSN string `env:"REDIS_DSN"`
+
+	// Login rate limiting (per client IP + login). Max <= 0 disables it.
+	RateLimitMax    int           `env:"RATE_LIMIT_MAX" envDefault:"3"`
+	RateLimitWindow time.Duration `env:"RATE_LIMIT_WINDOW" envDefault:"15m"`
 
 	// Altcha captcha
 	AltchaEnabled      bool   `env:"ALTCHA_ENABLED" envDefault:"true"`

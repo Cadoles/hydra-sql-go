@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
@@ -67,6 +68,13 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	login := r.PostFormValue("login")
 	password := r.PostFormValue("password")
 
+	// Throttle by client IP + login before doing any expensive work.
+	rlKey := ClientIP(r) + "|" + strings.ToLower(login)
+	if !s.Limiter.Allowed(r.Context(), rlKey) {
+		s.renderLogin(w, r, challenge, login, "error_ratelimit", lr.UiLocales, http.StatusTooManyRequests)
+		return
+	}
+
 	if !s.Captcha.Verify(r.Context(), r.PostFormValue("altcha")) {
 		s.renderLogin(w, r, challenge, login, "error_altcha", lr.UiLocales, http.StatusOK)
 		return
@@ -75,6 +83,7 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Auth.Authenticate(r.Context(), login, password)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
+		s.Limiter.Record(r.Context(), rlKey)
 		s.renderLogin(w, r, challenge, login, "error_login", lr.UiLocales, http.StatusOK)
 		return
 	case errors.Is(err, auth.ErrTechnical):
@@ -97,6 +106,7 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}
+	s.Limiter.Reset(r.Context(), rlKey)
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 

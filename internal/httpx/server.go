@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"log/slog"
+	"net"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -18,6 +19,7 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
 )
@@ -37,6 +39,7 @@ type Deps struct {
 	Catalog  *i18n.Catalog
 	Renderer *render.Renderer
 	Captcha  captcha.Verifier
+	Limiter  ratelimit.Limiter
 	Static   http.Handler
 	Logger   *slog.Logger
 }
@@ -44,17 +47,19 @@ type Deps struct {
 // Server holds the HTTP handlers and their dependencies.
 type Server struct {
 	Deps
-	sc     *securecookie.SecureCookie
-	secure bool // mark cookies Secure when the base URL is https
+	sc             *securecookie.SecureCookie
+	secure         bool // mark cookies Secure when the base URL is https
+	trustedProxies []*net.IPNet
 }
 
 // New builds a Server. The cookie signing key is derived from the app secret.
 func New(d Deps) *Server {
 	key := sha256.Sum256([]byte(d.Config.AppSecret))
 	return &Server{
-		Deps:   d,
-		sc:     securecookie.New(key[:], nil),
-		secure: len(d.Config.BaseURL) >= 5 && d.Config.BaseURL[:5] == "https",
+		Deps:           d,
+		sc:             securecookie.New(key[:], nil),
+		secure:         len(d.Config.BaseURL) >= 5 && d.Config.BaseURL[:5] == "https",
+		trustedProxies: parseTrustedProxies(d.Config.TrustedProxies),
 	}
 }
 
@@ -62,6 +67,7 @@ func New(d Deps) *Server {
 func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
+	r.Use(s.realIP)
 
 	r.Get("/health", s.health)
 	r.Get("/login", s.loginGET)

@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/httpx"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
 )
@@ -88,6 +90,11 @@ func run(logger *slog.Logger) error {
 		captchaVerifier = captcha.NewAltcha(cfg.AltchaHost, cfg.AltchaBaseURL, 10*time.Second)
 	}
 
+	limiter, err := buildLimiter(cfg, logger)
+	if err != nil {
+		return err
+	}
+
 	srvHandler := httpx.New(httpx.Deps{
 		Config:   cfg,
 		Hydra:    hydra.New(cfg.HydraAdminBaseURL, 10*time.Second),
@@ -96,6 +103,7 @@ func run(logger *slog.Logger) error {
 		Catalog:  catalog,
 		Renderer: renderer,
 		Captcha:  captchaVerifier,
+		Limiter:  limiter,
 		Static:   http.FileServer(http.FS(staticFS)),
 		Logger:   logger,
 	}).Routes()
@@ -129,6 +137,25 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("stopped")
 	return nil
+}
+
+// buildLimiter selects the rate limiter: disabled when max <= 0, Redis-backed
+// when REDIS_DSN is set, otherwise an in-process limiter.
+func buildLimiter(cfg *config.Config, logger *slog.Logger) (ratelimit.Limiter, error) {
+	if cfg.RateLimitMax <= 0 {
+		logger.Info("rate limiting disabled")
+		return ratelimit.Noop{}, nil
+	}
+	if cfg.RedisDSN != "" {
+		rl, err := ratelimit.NewRedisFromDSN(cfg.RedisDSN, cfg.RateLimitMax, cfg.RateLimitWindow)
+		if err != nil {
+			return nil, fmt.Errorf("redis rate limiter: %w", err)
+		}
+		logger.Info("rate limiting via redis", "max", cfg.RateLimitMax, "window", cfg.RateLimitWindow)
+		return rl, nil
+	}
+	logger.Info("rate limiting in-memory", "max", cfg.RateLimitMax, "window", cfg.RateLimitWindow)
+	return ratelimit.NewMemory(cfg.RateLimitMax, cfg.RateLimitWindow), nil
 }
 
 // overlay builds an overlay FS for the given asset subdirectory.
