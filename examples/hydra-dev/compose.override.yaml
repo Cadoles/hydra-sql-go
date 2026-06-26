@@ -22,6 +22,8 @@ services:
       LISTEN_ADDR: ":80"
       BASE_URL: "http://sql.hydra.test"
       HYDRA_ADMIN_BASE_URL: "http://dispatcher.hydra.test"
+      # The dispatcher serves v1-style /oauth2/... paths (no /admin prefix).
+      HYDRA_API_PATH_PREFIX: ""
       ISSUER_URL: "http://oidc.client.test"
       DSN_REMOTE_DATABASE: "postgres://lasql:lasql@postgres:5432/lasql?sslmode=disable"
       DB_USER: "lasql"

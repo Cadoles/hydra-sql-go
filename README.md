@@ -40,7 +40,8 @@ technical_error, altcha_failed, rate_limited).
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `HYDRA_ADMIN_BASE_URL` | — | **required** — Hydra admin API |
+| `HYDRA_ADMIN_BASE_URL` | — | **required** — Hydra admin API (or the dispatcher) |
+| `HYDRA_API_PATH_PREFIX` | `/admin` | SDK path prefix; set `""` for the Cadoles dispatcher (v1-style `/oauth2/...`) |
 | `BASE_URL` | `http://localhost:8080` | this app's external URL (https → Secure cookies) |
 | `DSN_REMOTE_DATABASE` | — | **required** — `postgres://…` or `mysql://…` |
 | `DB_USER` / `DB_PASSWORD` | — | fill credentials when the DSN omits them |

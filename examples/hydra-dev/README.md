@@ -24,6 +24,10 @@ urls:
 The original app relied on a `/` → `/login` redirect; this app drops it, so the
 URLs must target `/login` and `/consent` directly.
 
+> The hydra-dispatcher exposes the v1-style `/oauth2/auth/requests/...` admin
+> paths (no `/admin` prefix). Set `HYDRA_API_PATH_PREFIX=""` so the app's client
+> targets those paths instead of the Ory v2 `/admin/...` ones.
+
 ## Run
 
 ```bash
