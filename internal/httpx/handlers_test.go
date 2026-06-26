@@ -306,6 +306,26 @@ func TestConsentForwardsScopedClaimsAndAudience(t *testing.T) {
 	}
 }
 
+func TestConsentEmptyContextRefetchesBySubject(t *testing.T) {
+	// Upstream (dispatcher) delivers an empty context; subject == login.
+	fh := &fakeHydra{consent: &hydra.ConsentRequest{
+		Challenge:      "cons1",
+		Subject:        "a@b.c",
+		RequestedScope: []string{"openid"},
+		Context:        nil,
+	}}
+	repo := fakeRepo{creds: &auth.Credentials{HashedPassword: "h", Attributes: map[string]string{"mail": "a@b.c", "idpve": "42"}}}
+	s := newServer(t, fh, repo, true)
+	s.Config.FilterClaimsByScope = false
+
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=cons1", nil))
+	tok, ok := fh.acceptConsent.IDToken.(map[string]string)
+	if !ok || tok["mail"] != "a@b.c" || tok["idpve"] != "42" {
+		t.Errorf("re-fetch by subject did not populate id_token: %#v", fh.acceptConsent.IDToken)
+	}
+}
+
 func TestConsentUnfilteredEmitsAllClaims(t *testing.T) {
 	fh := &fakeHydra{consent: &hydra.ConsentRequest{
 		Challenge:      "cons1",

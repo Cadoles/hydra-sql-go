@@ -221,6 +221,17 @@ func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
 // attribute regardless of the RP's scopes, e.g. the Cadoles dispatcher).
 func (s *Server) acceptConsent(w http.ResponseWriter, r *http.Request, cr *hydra.ConsentRequest, grantedScopes []string, remember bool) {
 	attrs := oidc.CoerceAttributes(cr.Context)
+	// Some upstreams (e.g. the dispatcher) deliver an empty context at consent.
+	// Re-fetch the attributes statelessly from the DB by subject. This requires
+	// subject == login, i.e. NO subject_rewrite_expression (rewrite the subject
+	// in a downstream Hydra token webhook instead).
+	if len(attrs) == 0 && cr.Subject != "" {
+		if refetched, err := s.Auth.AttributesFor(r.Context(), cr.Subject); err != nil {
+			s.Logger.Warn("consent: could not re-fetch attributes by subject", "subject", cr.Subject, "err", err)
+		} else {
+			attrs = refetched
+		}
+	}
 	idToken := attrs
 	if s.Config.FilterClaimsByScope {
 		idToken = oidc.FilterClaims(attrs, grantedScopes, s.Config.ClaimScopes)

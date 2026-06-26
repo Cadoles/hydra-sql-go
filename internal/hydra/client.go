@@ -27,6 +27,7 @@ type LoginRequest struct {
 type ConsentRequest struct {
 	Challenge                    string
 	ClientName                   string
+	Subject                      string
 	Skip                         bool
 	RequestedScope               []string
 	RequestedAccessTokenAudience []string
@@ -148,6 +149,7 @@ func (c *SDKClient) GetConsentRequest(ctx context.Context, challenge string) (*C
 	}
 	out := &ConsentRequest{
 		Challenge:                    req.GetChallenge(),
+		Subject:                      req.GetSubject(),
 		Skip:                         req.GetSkip(),
 		RequestedScope:               req.GetRequestedScope(),
 		RequestedAccessTokenAudience: req.GetRequestedAccessTokenAudience(),
