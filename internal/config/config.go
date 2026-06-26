@@ -17,8 +17,11 @@ type Config struct {
 	BaseURL    string `env:"BASE_URL" envDefault:"http://localhost:8080"`
 	IssuerURL  string `env:"ISSUER_URL"`
 
-	// Ory Hydra admin API
-	HydraAdminBaseURL string `env:"HYDRA_ADMIN_BASE_URL,required"`
+	// Ory Hydra admin API. HydraAPIPathPrefix replaces the SDK's "/admin" path
+	// segment: keep "/admin" for a real Hydra v2 admin API, or set it to ""
+	// when pointing at the Cadoles hydra-dispatcher (v1-style /oauth2 paths).
+	HydraAdminBaseURL  string `env:"HYDRA_ADMIN_BASE_URL,required"`
+	HydraAPIPathPrefix string `env:"HYDRA_API_PATH_PREFIX" envDefault:"/admin"`
 
 	// Remote user database. DSN is a URL (postgres://… or mysql://…); credentials
 	// may be embedded in the URL or supplied separately via DBUser/DBPassword.

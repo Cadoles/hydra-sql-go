@@ -19,7 +19,41 @@ func newTestClient(t *testing.T, h http.HandlerFunc) *SDKClient {
 		h(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return New(srv.URL, 5*time.Second)
+	return New(srv.URL, "/admin", 5*time.Second)
+}
+
+// newTestClientPrefix is like newTestClient but with a custom API path prefix.
+func newTestClientPrefix(t *testing.T, prefix string, h http.HandlerFunc) *SDKClient {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		h(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return New(srv.URL, prefix, 5*time.Second)
+}
+
+// TestPathPrefixStripsAdmin verifies the dispatcher mode hits /oauth2/... (no /admin).
+func TestPathPrefixStripsAdmin(t *testing.T) {
+	var gotPath string
+	c := newTestClientPrefix(t, "", func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"challenge":                       "c",
+			"skip":                            false,
+			"subject":                         "",
+			"client":                          map[string]any{"client_id": "x"},
+			"request_url":                     "http://x",
+			"requested_scope":                 []string{},
+			"requested_access_token_audience": []string{},
+		})
+	})
+	if _, err := c.GetLoginRequest(context.Background(), "c"); err != nil {
+		t.Fatalf("GetLoginRequest: %v", err)
+	}
+	if gotPath != "/oauth2/auth/requests/login" {
+		t.Errorf("path = %q, want /oauth2/auth/requests/login (no /admin)", gotPath)
+	}
 }
 
 func TestGetLoginRequest(t *testing.T) {

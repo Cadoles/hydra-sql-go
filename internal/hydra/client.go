@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	ory "github.com/ory/hydra-client-go/v26"
@@ -43,12 +44,35 @@ type SDKClient struct {
 	api ory.OAuth2API
 }
 
-// New builds an SDKClient targeting the given admin base URL with a request timeout.
-func New(adminBaseURL string, timeout time.Duration) *SDKClient {
+// New builds an SDKClient targeting the given admin base URL with a request
+// timeout. apiPathPrefix replaces the SDK's hard-coded "/admin" path segment:
+// pass "/admin" for a real Ory Hydra v2 admin API, or "" for the Cadoles
+// hydra-dispatcher (which serves the v1-style "/oauth2/auth/requests/..." paths).
+func New(adminBaseURL, apiPathPrefix string, timeout time.Duration) *SDKClient {
 	cfg := ory.NewConfiguration()
 	cfg.Servers = ory.ServerConfigurations{{URL: adminBaseURL}}
-	cfg.HTTPClient = &http.Client{Timeout: timeout}
+	cfg.HTTPClient = &http.Client{
+		Timeout:   timeout,
+		Transport: &adminPathRewriter{prefix: apiPathPrefix, base: http.DefaultTransport},
+	}
 	return &SDKClient{api: ory.NewAPIClient(cfg).OAuth2API}
+}
+
+// adminPathRewriter rewrites the leading "/admin" segment that the Ory SDK
+// prepends, so the same client works against both Hydra v2 (/admin/...) and the
+// dispatcher (/...).
+type adminPathRewriter struct {
+	prefix string
+	base   http.RoundTripper
+}
+
+func (t *adminPathRewriter) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.prefix != "/admin" && strings.HasPrefix(req.URL.Path, "/admin/") {
+		clone := req.Clone(req.Context())
+		clone.URL.Path = t.prefix + strings.TrimPrefix(req.URL.Path, "/admin")
+		req = clone
+	}
+	return t.base.RoundTrip(req)
 }
 
 func (c *SDKClient) GetLoginRequest(ctx context.Context, challenge string) (*LoginRequest, error) {
