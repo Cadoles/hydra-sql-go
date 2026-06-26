@@ -124,6 +124,12 @@ func Load() (*Config, error) {
 		cfg.HydraAPIPathPrefix = v
 	}
 
+	// SALT_COLUMN_NAME: an explicit empty value means "no salt column" and must
+	// win over the default; caarlos0/env would otherwise drop the empty value.
+	if v, ok := os.LookupEnv("SALT_COLUMN_NAME"); ok {
+		cfg.SQLLogin.SaltColumnName = v
+	}
+
 	// CLAIM_SCOPES: "attr:scope,attr:scope". Default maps email→email; every
 	// other attribute defaults to the profile scope at filter time.
 	cfg.ClaimScopes = map[string]string{"email": "email"}

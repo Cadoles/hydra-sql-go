@@ -76,6 +76,26 @@ func TestClaimScopesParse(t *testing.T) {
 	}
 }
 
+func TestSaltColumnExplicitEmptyWins(t *testing.T) {
+	baseEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SQLLogin.SaltColumnName != "salt" {
+		t.Errorf("default salt column = %q, want salt", cfg.SQLLogin.SaltColumnName)
+	}
+
+	t.Setenv("SALT_COLUMN_NAME", "")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SQLLogin.SaltColumnName != "" {
+		t.Errorf("explicit empty salt column = %q, want empty (no salt)", cfg.SQLLogin.SaltColumnName)
+	}
+}
+
 func TestAuthAMRDefault(t *testing.T) {
 	baseEnv(t)
 	cfg, err := Load()
