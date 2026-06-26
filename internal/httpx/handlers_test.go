@@ -317,6 +317,23 @@ func TestLoginPOSTBlockedByRateLimit(t *testing.T) {
 	}
 }
 
+func TestMetricsEndpoint(t *testing.T) {
+	s := newServer(t, &fakeHydra{}, fakeRepo{}, true)
+	router := s.Routes()
+
+	// Generate one request so a series exists, then scrape.
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/health", nil))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/metrics = %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `http_requests_total{method="GET",route="/health",status="200"}`) {
+		t.Errorf("/metrics missing health request series:\n%s", rec.Body.String())
+	}
+}
+
 func TestHealth(t *testing.T) {
 	s := newServer(t, &fakeHydra{}, fakeRepo{}, true)
 	rec := httptest.NewRecorder()

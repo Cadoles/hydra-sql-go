@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/assets"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
@@ -25,6 +26,7 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/httpx"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/metrics"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/obs"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
@@ -112,6 +114,7 @@ func run(logger *slog.Logger) error {
 		Captcha:  captchaVerifier,
 		Limiter:  limiter,
 		Reporter: reporter,
+		Metrics:  metrics.New(prometheus.NewRegistry()),
 		Static:   http.FileServer(http.FS(staticFS)),
 		Logger:   logger,
 	}).Routes()

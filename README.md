@@ -31,6 +31,11 @@ GET /health
 
 Point Hydra's `urls.login` at `…/login` and `urls.consent` at `…/consent`.
 
+`GET /metrics` exposes Prometheus metrics: `http_requests_total` /
+`http_request_duration_seconds` (by method + route + status) and
+`login_attempts_total` (by outcome: success, invalid_credentials,
+technical_error, altcha_failed, rate_limited).
+
 ## Configuration
 
 | Variable | Default | Notes |

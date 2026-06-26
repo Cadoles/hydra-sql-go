@@ -10,6 +10,7 @@ import (
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/metrics"
 )
 
 // loginGET shows the form, or accepts immediately when Hydra says it can skip.
@@ -71,11 +72,13 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	// Throttle by client IP + login before doing any expensive work.
 	rlKey := ClientIP(r) + "|" + strings.ToLower(login)
 	if !s.Limiter.Allowed(r.Context(), rlKey) {
+		s.Metrics.LoginOutcome(metrics.LoginRateLimited)
 		s.renderLogin(w, r, challenge, login, "error_ratelimit", lr.UiLocales, http.StatusTooManyRequests)
 		return
 	}
 
 	if !s.Captcha.Verify(r.Context(), r.PostFormValue("altcha")) {
+		s.Metrics.LoginOutcome(metrics.LoginAltchaFailed)
 		s.renderLogin(w, r, challenge, login, "error_altcha", lr.UiLocales, http.StatusOK)
 		return
 	}
@@ -84,11 +87,13 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		s.Limiter.Record(r.Context(), rlKey)
+		s.Metrics.LoginOutcome(metrics.LoginInvalid)
 		s.renderLogin(w, r, challenge, login, "error_login", lr.UiLocales, http.StatusOK)
 		return
 	case errors.Is(err, auth.ErrTechnical):
 		s.Logger.Error("authentication technical error", "err", err)
 		s.Reporter.Capture(err)
+		s.Metrics.LoginOutcome(metrics.LoginTechnical)
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}
@@ -97,6 +102,7 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Logger.Error("subject build", "err", err)
 		s.Reporter.Capture(err)
+		s.Metrics.LoginOutcome(metrics.LoginTechnical)
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}
@@ -106,10 +112,12 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Logger.Error("accept login", "err", err)
 		s.Reporter.Capture(err)
+		s.Metrics.LoginOutcome(metrics.LoginTechnical)
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}
 	s.Limiter.Reset(r.Context(), rlKey)
+	s.Metrics.LoginOutcome(metrics.LoginSuccess)
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 

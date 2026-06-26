@@ -13,12 +13,14 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/gorilla/securecookie"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
+	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/metrics"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/obs"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
@@ -42,6 +44,7 @@ type Deps struct {
 	Captcha  captcha.Verifier
 	Limiter  ratelimit.Limiter
 	Reporter obs.Reporter
+	Metrics  *metrics.Metrics
 	Static   http.Handler
 	Logger   *slog.Logger
 }
@@ -59,6 +62,9 @@ func New(d Deps) *Server {
 	if d.Reporter == nil {
 		d.Reporter = obs.Noop{}
 	}
+	if d.Metrics == nil {
+		d.Metrics = metrics.New(prometheus.NewRegistry())
+	}
 	key := sha256.Sum256([]byte(d.Config.AppSecret))
 	return &Server{
 		Deps:           d,
@@ -73,8 +79,10 @@ func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(s.realIP)
+	r.Use(s.Metrics.Middleware)
 
 	r.Get("/health", s.health)
+	r.Handle("/metrics", s.Metrics.Handler())
 	r.Get("/login", s.loginGET)
 	r.Post("/login", s.loginPOST)
 	r.Get("/consent", s.consent)
