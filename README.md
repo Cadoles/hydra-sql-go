@@ -65,6 +65,7 @@ technical_error, altcha_failed, rate_limited).
 | `REMEMBER_ME_FORCE` | `false` | when the checkbox is disabled, the forced remember value |
 | `REMEMBER_FOR` | `0` | seconds Hydra remembers the session (0 = Hydra default) |
 | `CLAIM_SCOPES` | `email:email` (rest→profile) | `attr:scope` map; a claim is sent only if its scope was granted |
+| `FILTER_CLAIMS_BY_SCOPE` | `true` | gate id_token claims by granted scope; `false` emits all attributes |
 | `AUTH_AMR` | `pwd` | authentication methods references advertised on the id_token |
 | `AUTH_ACR` | — | authentication context class reference (optional) |
 | `CONSENT_AUTO_ACCEPT` | `true` | grant requested scopes without a consent page; set `false` to show one |
