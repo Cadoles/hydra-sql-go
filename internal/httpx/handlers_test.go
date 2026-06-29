@@ -19,7 +19,6 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
 )
 
 // --- fakes ---
@@ -83,7 +82,6 @@ func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) 
 	if err != nil {
 		t.Fatalf("renderer: %v", err)
 	}
-	subj, _ := subject.New("")
 	return New(Deps{
 		Config: &config.Config{
 			AppSecret:           "test-secret-test-secret-test-sec",
@@ -97,7 +95,6 @@ func newServer(t *testing.T, h hydra.Client, repo auth.UserRepository, ok bool) 
 		},
 		Hydra:    h,
 		Auth:     auth.NewAuthenticator(repo, fakeVerifier{ok: ok}),
-		Subject:  subj,
 		Catalog:  cat,
 		Renderer: rnd,
 		Captcha:  captcha.Noop{},
@@ -247,7 +244,7 @@ func TestLoginPOSTSuccessAcceptsWithContext(t *testing.T) {
 		t.Errorf("context attrs not forwarded: %#v", fh.acceptLogin.Context)
 	}
 	if fh.acceptLogin.Subject != "a@b.c" {
-		t.Errorf("subject = %q, want login (no rewrite expr)", fh.acceptLogin.Subject)
+		t.Errorf("subject = %q, want the login (subject is always the login)", fh.acceptLogin.Subject)
 	}
 }
 

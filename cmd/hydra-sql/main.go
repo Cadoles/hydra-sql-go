@@ -30,7 +30,6 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/obs"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
 )
 
 func main() {
@@ -80,10 +79,6 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	subjectBuilder, err := subject.New(cfg.SQLLogin.SubjectRewriteExpression)
-	if err != nil {
-		return err
-	}
 	registry, err := verifier.NewRegistry(cfg.AllowedHashAlgos, cfg.SecurityPattern, cfg.Pepper)
 	if err != nil {
 		return err
@@ -108,7 +103,6 @@ func run(logger *slog.Logger) error {
 		Config:   cfg,
 		Hydra:    hydra.New(cfg.HydraAdminBaseURL, cfg.HydraAPIPathPrefix, 10*time.Second),
 		Auth:     auth.NewAuthenticator(repo, registry).WithRehash(cfg.RehashOnLogin),
-		Subject:  subjectBuilder,
 		Catalog:  catalog,
 		Renderer: renderer,
 		Captcha:  captchaVerifier,

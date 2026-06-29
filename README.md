@@ -94,15 +94,11 @@ These env vars map the query to your table (defaults match the example dataset):
 | `SALT_COLUMN_NAME` | `salt` | empty = no salt column |
 | `TABLE_NAME` | `usager` | |
 | `DATA_TO_FETCH` | `email,lastname,firstname` | comma list → id_token claims |
-| `SUBJECT_REWRITE_EXPRESSION` | empty (subject = login) | [expr-lang](https://expr-lang.org/), e.g. `firstname + "." + lastname + "@example.com"` |
 
-> The subject expression uses expr-lang (`+` for concatenation), not Symfony
-> ExpressionLanguage (`~`). Migrate expressions accordingly.
->
-> Note: a configured `subject_rewrite_expression` makes the OIDC subject differ
-> from the login, so claims cannot be re-queried on a skipped (SSO/remember-me)
-> login. `CONSENT_REMEMBER=true` mitigates this by letting Hydra reuse the
-> previously issued id_token session.
+> The OIDC subject is always the user's login. Subject namespacing/rewriting is
+> deliberately left to the deployment (e.g. a hydra-dispatcher login-accept
+> webhook): rewriting it here would break the stateless re-fetch of attributes by
+> subject at consent.
 
 ## Build & run
 

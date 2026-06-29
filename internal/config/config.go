@@ -105,12 +105,11 @@ type Config struct {
 // SQLLoginConfig describes the remote user table so queries adapt to the
 // deployment's schema. Defaults match the original app's example dataset.
 type SQLLoginConfig struct {
-	LoginColumnName          string   `env:"LOGIN_COLUMN_NAME" envDefault:"email"`
-	PasswordColumnName       string   `env:"PASSWORD_COLUMN_NAME" envDefault:"password"`
-	SaltColumnName           string   `env:"SALT_COLUMN_NAME" envDefault:"salt"`
-	TableName                string   `env:"TABLE_NAME" envDefault:"usager"`
-	DataToFetch              []string `env:"DATA_TO_FETCH" envSeparator:"," envDefault:"email,lastname,firstname"`
-	SubjectRewriteExpression string   `env:"SUBJECT_REWRITE_EXPRESSION"`
+	LoginColumnName    string   `env:"LOGIN_COLUMN_NAME" envDefault:"email"`
+	PasswordColumnName string   `env:"PASSWORD_COLUMN_NAME" envDefault:"password"`
+	SaltColumnName     string   `env:"SALT_COLUMN_NAME" envDefault:"salt"`
+	TableName          string   `env:"TABLE_NAME" envDefault:"usager"`
+	DataToFetch        []string `env:"DATA_TO_FETCH" envSeparator:"," envDefault:"email,lastname,firstname"`
 }
 
 // Load reads and validates configuration from the environment.

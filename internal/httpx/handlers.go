@@ -118,18 +118,12 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subj, err := s.Subject.Build(u.Login, u.Attributes)
-	if err != nil {
-		s.Logger.Error("subject build", "err", err)
-		s.Reporter.Capture(err)
-		s.Metrics.LoginOutcome(metrics.LoginTechnical)
-		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
-		return
-	}
-
+	// The OIDC subject is the authenticated login. Any namespacing/rewrite is a
+	// downstream concern (e.g. a dispatcher login-accept webhook): rewriting the
+	// subject here would break the stateless re-fetch-by-subject at consent.
 	// Carry the attributes to consent through Hydra's context field.
 	redirect, err := s.Hydra.AcceptLogin(r.Context(), challenge, hydra.LoginAccept{
-		Subject:     subj,
+		Subject:     u.Login,
 		Context:     u.Attributes,
 		Remember:    s.rememberValue(r),
 		RememberFor: s.Config.RememberFor,

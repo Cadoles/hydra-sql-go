@@ -24,7 +24,6 @@ import (
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/obs"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
 	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/subject"
 )
 
 const (
@@ -38,7 +37,6 @@ type Deps struct {
 	Config   *config.Config
 	Hydra    hydra.Client
 	Auth     *auth.Authenticator
-	Subject  *subject.Builder
 	Catalog  *i18n.Catalog
 	Renderer *render.Renderer
 	Captcha  captcha.Verifier
