@@ -39,7 +39,7 @@ type Config struct {
 	// Password security
 	SecurityPattern  string   `env:"SECURITY_PATTERN"`
 	Pepper           string   `env:"PEPPER"`
-	AllowedHashAlgos []string `env:"ALLOWED_HASH_ALGOS" envSeparator:"," envDefault:"ssha,bcrypt,sha256,sha512"`
+	AllowedHashAlgos []string `env:"ALLOWED_HASH_ALGOS" envSeparator:"," envDefault:"argon2id,ssha,bcrypt,sha256,sha512"`
 	RehashOnLogin    bool     `env:"REHASH_ON_LOGIN" envDefault:"false"`
 
 	// Remember-me. When the checkbox is enabled the user decides; when disabled,

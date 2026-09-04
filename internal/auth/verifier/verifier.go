@@ -2,6 +2,7 @@ package verifier
 
 import (
 	"fmt"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -72,9 +73,10 @@ func (r *Registry) VerifyDummy(plain string) bool {
 }
 
 // NeedsRehash reports whether a (already verified) stored hash should be
-// upgraded — i.e. it is not already a modern bcrypt hash.
+// upgraded — i.e. it is not already a modern hash. argon2 counts as modern:
+// rehashing it to bcrypt would be a downgrade, not an upgrade.
 func (r *Registry) NeedsRehash(hashed string) bool {
-	return !Bcrypt{}.Matches(hashed)
+	return !Bcrypt{}.Matches(hashed) && !strings.HasPrefix(hashed, "$argon2")
 }
 
 // Rehash produces a fresh bcrypt hash of the pattern-completed password, for
@@ -95,6 +97,9 @@ func lookup(name string) (Verifier, error) {
 	case "bcrypt":
 		return Bcrypt{}, nil
 	default:
+		if v, ok := argon2ByName(name); ok {
+			return v, nil
+		}
 		if v, ok := legacyByName(name); ok {
 			return v, nil
 		}

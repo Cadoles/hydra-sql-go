@@ -57,8 +57,8 @@ technical_error, altcha_failed, rate_limited).
 | `DB_USER` / `DB_PASSWORD` | — | fill credentials when the DSN omits them |
 | `SECURITY_PATTERN` | empty (password only) | order of `password,salt,pepper` |
 | `PEPPER` | — | secret appended per the pattern |
-| `ALLOWED_HASH_ALGOS` | `ssha,bcrypt,sha256,sha512` | enabled verifiers, priority order |
-| `REHASH_ON_LOGIN` | `false` | on success, upgrade legacy hashes to bcrypt (needs UPDATE on the password column) |
+| `ALLOWED_HASH_ALGOS` | `argon2id,ssha,bcrypt,sha256,sha512` | enabled verifiers; also accepts `argon2i`, `md5`, `sha1`, `sha224`, `sha384` |
+| `REHASH_ON_LOGIN` | `false` | on success, upgrade legacy hashes to bcrypt (needs UPDATE on the password column; bcrypt and argon2 are left as-is) |
 | `APP_LOCALES` | `fr,en` | available locales |
 | `DEFAULT_LOCALE` | `fr` | |
 | `REMEMBER_ME_ENABLED` | `true` | show the remember-me checkbox |
