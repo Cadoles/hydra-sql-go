@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -21,6 +22,9 @@ type Config struct {
 	// URLLink is a public base URL exposed to templates (themes use it to build
 	// links to the surrounding site, e.g. password reset, registration).
 	URLLink string `env:"URL_LINK"`
+
+	// Logging. LOG_LEVEL sets the slog level: debug, info, warn, error.
+	LogLevel string `env:"LOG_LEVEL" envDefault:"info"`
 
 	// Ory Hydra admin API. HydraAPIPathPrefix replaces the SDK's "/admin" path
 	// segment: keep "/admin" for a real Hydra v2 admin API, or set it to ""
@@ -159,6 +163,30 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
+// SlogLevel parses cfg.LogLevel into an slog.Level. It is called after Load has
+// validated the value, so an unknown level never reaches here.
+func (c *Config) SlogLevel() slog.Level {
+	lvl, _ := parseSlogLevel(c.LogLevel)
+	return lvl
+}
+
+// parseSlogLevel maps a human-friendly name to an slog.Level. The empty string
+// falls back to info (the default).
+func parseSlogLevel(s string) (slog.Level, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "info":
+		return slog.LevelInfo, true
+	case "debug":
+		return slog.LevelDebug, true
+	case "warn", "warning":
+		return slog.LevelWarn, true
+	case "error":
+		return slog.LevelError, true
+	default:
+		return slog.LevelInfo, false
+	}
+}
+
 // parseClaimScopes parses "attr:scope,attr2:scope2" into a map. Malformed
 // entries (no colon) are skipped.
 func parseClaimScopes(s string) map[string]string {
@@ -198,6 +226,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AltchaEnabled && c.AltchaHost == "" {
 		return fmt.Errorf("ALTCHA_HOST is required when ALTCHA_ENABLED is true")
+	}
+	if _, ok := parseSlogLevel(c.LogLevel); !ok {
+		return fmt.Errorf("LOG_LEVEL %q is invalid (allowed: debug, info, warn, error)", c.LogLevel)
 	}
 	return nil
 }

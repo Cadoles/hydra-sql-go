@@ -33,16 +33,14 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	slog.SetDefault(logger)
-
-	if err := run(logger); err != nil {
-		logger.Error("fatal", "err", err)
+	if err := run(); err != nil {
+		// Fall back to the default logger; the configured logger may not exist yet.
+		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+func run() error {
 	// .env is best-effort for local dev; real env vars always win.
 	_ = godotenv.Load()
 
@@ -50,6 +48,9 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.SlogLevel()}))
+	slog.SetDefault(logger)
 
 	reporter, flush, err := obs.Init(cfg.SentryDSN, cfg.SentryEnvironment, cfg.Version)
 	if err != nil {

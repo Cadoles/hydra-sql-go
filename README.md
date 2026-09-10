@@ -82,6 +82,7 @@ technical_error, altcha_failed, rate_limited).
 | `REDIS_DSN` | — | optional; rate-limit counter shared across replicas |
 | `TRUSTED_PROXIES` | — | CIDRs/IPs whose `X-Forwarded-For` is trusted for client IP |
 | `LISTEN_ADDR` | `:8080` | |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (sets the slog level) |
 
 ### Database schema
 

@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"log/slog"
+	"testing"
+)
 
 // Minimum env for Load to succeed.
 func baseEnv(t *testing.T) {
@@ -131,5 +134,54 @@ func TestAltchaWidgetScriptExplicitEmptyWins(t *testing.T) {
 	}
 	if cfg.AltchaWidgetScript != "" {
 		t.Errorf("explicit empty widget script = %q, want empty", cfg.AltchaWidgetScript)
+	}
+}
+
+func TestLogLevelDefault(t *testing.T) {
+	baseEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LogLevel != "info" {
+		t.Errorf("default LogLevel = %q, want info", cfg.LogLevel)
+	}
+	if cfg.SlogLevel() != slog.LevelInfo {
+		t.Errorf("default SlogLevel = %v, want %v", cfg.SlogLevel(), slog.LevelInfo)
+	}
+}
+
+func TestLogLevelValues(t *testing.T) {
+	cases := []struct {
+		env  string
+		want slog.Level
+	}{
+		{"debug", slog.LevelDebug},
+		{"info", slog.LevelInfo},
+		{"warn", slog.LevelWarn},
+		{"warning", slog.LevelWarn},
+		{"error", slog.LevelError},
+		{"DEBUG", slog.LevelDebug}, // case-insensitive
+	}
+	for _, tc := range cases {
+		t.Run(tc.env, func(t *testing.T) {
+			baseEnv(t)
+			t.Setenv("LOG_LEVEL", tc.env)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.SlogLevel(); got != tc.want {
+				t.Errorf("LOG_LEVEL=%q -> %v, want %v", tc.env, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLogLevelInvalidRejected(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("LOG_LEVEL", "trace")
+	if _, err := Load(); err == nil {
+		t.Fatal("invalid LOG_LEVEL should be rejected by Validate")
 	}
 }
