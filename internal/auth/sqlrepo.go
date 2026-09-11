@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -24,6 +25,7 @@ type SQLRepository struct {
 	placeholder string   // SQL bind placeholder style ($1 or ?)
 	dataColumns []string // attribute columns, in SELECT order after password/salt
 	saltIndex   int      // position of salt in the scan, or -1
+	logger      *slog.Logger
 }
 
 // NewSQLRepository opens the database described by the DSN and prepares the
@@ -38,9 +40,28 @@ func NewSQLRepository(dsn, dbUser, dbPassword string, schema config.SQLLoginConf
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", driver, err)
 	}
-	r := &SQLRepository{db: db, schema: schema, placeholder: placeholder, saltIndex: -1}
+	r := &SQLRepository{db: db, schema: schema, placeholder: placeholder, saltIndex: -1, logger: slog.Default()}
 	r.query, r.dataColumns = buildQuery(schema, placeholder, &r.saltIndex)
+	r.log().Debug("sql repository ready", "driver", driver, "table", schema.TableName)
 	return r, nil
+}
+
+// WithLogger sets the logger used for SQL trace logs. Returns the receiver for
+// chaining.
+func (r *SQLRepository) WithLogger(l *slog.Logger) *SQLRepository {
+	if l != nil {
+		r.logger = l
+	}
+	return r
+}
+
+// log returns the configured logger or the default slog logger when none was
+// set (e.g. when the repository is built directly in tests).
+func (r *SQLRepository) log() *slog.Logger {
+	if r.logger != nil {
+		return r.logger
+	}
+	return slog.Default()
 }
 
 // Close releases the underlying connection pool.
@@ -64,6 +85,7 @@ func buildQuery(s config.SQLLoginConfig, placeholder string, saltIndex *int) (st
 
 // FetchByLogin runs the prepared query and maps the row into Credentials.
 func (r *SQLRepository) FetchByLogin(ctx context.Context, login string) (*Credentials, error) {
+	r.log().Debug("sql query", "op", "fetch_by_login", "login", login)
 	row := r.db.QueryRowContext(ctx, r.query, login)
 
 	// One NullString per selected column, scanned positionally.
@@ -81,6 +103,7 @@ func (r *SQLRepository) FetchByLogin(ctx context.Context, login string) (*Creden
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, ErrUserNotFound
 	case err != nil:
+		r.log().Error("sql scan failed", "op", "fetch_by_login", "login", login, "err", err)
 		return nil, fmt.Errorf("query user: %w", err)
 	}
 
@@ -109,9 +132,12 @@ func (r *SQLRepository) UpdatePassword(ctx context.Context, login, hashedPasswor
 	q := fmt.Sprintf("UPDATE %s SET %s = %s WHERE %s = %s",
 		r.schema.TableName, r.schema.PasswordColumnName, placeholder1,
 		r.schema.LoginColumnName, placeholder2)
+	r.log().Debug("sql exec", "op", "update_password", "login", login)
 	if _, err := r.db.ExecContext(ctx, q, hashedPassword, login); err != nil {
+		r.log().Error("sql update password failed", "login", login, "err", err)
 		return fmt.Errorf("update password: %w", err)
 	}
+	r.log().Info("password rehashed", "login", login)
 	return nil
 }
 

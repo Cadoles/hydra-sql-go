@@ -19,9 +19,11 @@ import (
 func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("login_challenge")
 	if challenge == "" {
+		s.Logger.Warn("login GET: missing login_challenge", "ip", ClientIP(r))
 		s.fail(w, http.StatusBadRequest, "missing login_challenge", nil)
 		return
 	}
+	s.Logger.Debug("login GET", "challenge", challenge, "ip", ClientIP(r))
 
 	lr, err := s.Hydra.GetLoginRequest(r.Context(), challenge)
 	if err != nil {
@@ -33,6 +35,7 @@ func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 	// Repopulate the attributes (by subject) so the id_token keeps its claims on
 	// skip; on miss (e.g. rewritten subject) proceed without context.
 	if lr.Skip {
+		s.Logger.Info("login skip (already authenticated)", "subject", lr.Subject, "challenge", challenge, "ip", ClientIP(r))
 		attrs, err := s.Auth.AttributesFor(r.Context(), lr.Subject)
 		if err != nil {
 			s.Logger.Warn("skip-login: could not repopulate attributes", "subject", lr.Subject, "err", err)
@@ -70,10 +73,12 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	}
 	challenge := r.PostFormValue("login_challenge")
 	if challenge == "" {
+		s.Logger.Warn("login POST: missing login_challenge", "ip", ClientIP(r))
 		s.fail(w, http.StatusBadRequest, "missing login_challenge", nil)
 		return
 	}
 	if !s.validCSRF(r.PostFormValue("csrf_token"), challenge) {
+		s.Logger.Warn("login POST: invalid CSRF token", "challenge", challenge, "ip", ClientIP(r))
 		s.fail(w, http.StatusForbidden, "invalid CSRF token", nil)
 		return
 	}
@@ -88,16 +93,19 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 
 	login := r.PostFormValue("login")
 	password := r.PostFormValue("password")
+	s.Logger.Info("login attempt", "login", login, "challenge", challenge, "ip", ClientIP(r))
 
 	// Throttle by client IP + login before doing any expensive work.
 	rlKey := ClientIP(r) + "|" + strings.ToLower(login)
 	if !s.Limiter.Allowed(r.Context(), rlKey) {
+		s.Logger.Warn("login blocked by rate limit", "login", login, "challenge", challenge, "ip", ClientIP(r))
 		s.Metrics.LoginOutcome(metrics.LoginRateLimited)
 		s.renderLogin(w, r, challenge, login, "error_ratelimit", lr.UiLocales, http.StatusTooManyRequests)
 		return
 	}
 
 	if !s.Captcha.Verify(r.Context(), r.PostFormValue("altcha")) {
+		s.Logger.Warn("login rejected: captcha failed", "login", login, "challenge", challenge, "ip", ClientIP(r))
 		s.Metrics.LoginOutcome(metrics.LoginAltchaFailed)
 		s.renderLogin(w, r, challenge, login, "error_altcha", lr.UiLocales, http.StatusOK)
 		return
@@ -106,17 +114,20 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Auth.Authenticate(r.Context(), login, password)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
+		s.Logger.Warn("login failed: invalid credentials", "login", login, "challenge", challenge, "ip", ClientIP(r))
 		s.Limiter.Record(r.Context(), rlKey)
 		s.Metrics.LoginOutcome(metrics.LoginInvalid)
 		s.renderLogin(w, r, challenge, login, "error_login", lr.UiLocales, http.StatusOK)
 		return
 	case errors.Is(err, auth.ErrTechnical):
-		s.Logger.Error("authentication technical error", "err", err)
+		s.Logger.Error("login failed: technical error", "login", login, "challenge", challenge, "ip", ClientIP(r), "err", err)
 		s.Reporter.Capture(err)
 		s.Metrics.LoginOutcome(metrics.LoginTechnical)
 		s.renderLogin(w, r, challenge, login, "error_technical", lr.UiLocales, http.StatusOK)
 		return
 	}
+
+	s.Logger.Info("login succeeded", "login", u.Login, "challenge", challenge, "ip", ClientIP(r))
 
 	// The OIDC subject is the authenticated login. Any namespacing/rewrite is a
 	// downstream concern (e.g. a dispatcher login-accept webhook): rewriting the
@@ -147,9 +158,11 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("consent_challenge")
 	if challenge == "" {
+		s.Logger.Warn("consent GET: missing consent_challenge", "ip", ClientIP(r))
 		s.fail(w, http.StatusBadRequest, "missing consent_challenge", nil)
 		return
 	}
+	s.Logger.Debug("consent GET", "challenge", challenge, "ip", ClientIP(r))
 	cr, err := s.Hydra.GetConsentRequest(r.Context(), challenge)
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, "could not fetch consent request", err)
@@ -157,6 +170,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if cr.Skip || s.Config.ConsentAutoAccept {
+		s.Logger.Info("consent auto-accepted", "challenge", challenge, "subject", cr.Subject, "skip", cr.Skip, "scopes", cr.RequestedScope, "ip", ClientIP(r))
 		s.acceptConsent(w, r, cr, cr.RequestedScope, s.Config.ConsentRemember)
 		return
 	}
@@ -172,10 +186,12 @@ func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
 	}
 	challenge := r.PostFormValue("consent_challenge")
 	if challenge == "" {
+		s.Logger.Warn("consent POST: missing consent_challenge", "ip", ClientIP(r))
 		s.fail(w, http.StatusBadRequest, "missing consent_challenge", nil)
 		return
 	}
 	if !s.validCSRF(r.PostFormValue("csrf_token"), challenge) {
+		s.Logger.Warn("consent POST: invalid CSRF token", "challenge", challenge, "ip", ClientIP(r))
 		s.fail(w, http.StatusForbidden, "invalid CSRF token", nil)
 		return
 	}
@@ -186,6 +202,7 @@ func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.PostFormValue("action") == "deny" {
+		s.Logger.Info("consent denied by user", "challenge", challenge, "subject", cr.Subject, "ip", ClientIP(r))
 		redirect, err := s.Hydra.RejectConsent(r.Context(), cr.Challenge, "access_denied", "The user denied the request")
 		if err != nil {
 			s.fail(w, http.StatusBadGateway, "could not reject consent", err)
@@ -206,6 +223,7 @@ func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
 			granted = append(granted, sc)
 		}
 	}
+	s.Logger.Info("consent approved", "challenge", challenge, "subject", cr.Subject, "scopes", granted, "ip", ClientIP(r))
 	s.acceptConsent(w, r, cr, granted, r.PostFormValue("remember") != "")
 }
 
@@ -248,9 +266,11 @@ func (s *Server) acceptConsent(w http.ResponseWriter, r *http.Request, cr *hydra
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("logout_challenge")
 	if challenge == "" {
+		s.Logger.Warn("logout: missing logout_challenge", "ip", ClientIP(r))
 		s.fail(w, http.StatusBadRequest, "missing logout_challenge", nil)
 		return
 	}
+	s.Logger.Info("logout", "challenge", challenge, "ip", ClientIP(r))
 	resolved, err := s.Hydra.GetLogoutRequest(r.Context(), challenge)
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, "could not fetch logout request", err)

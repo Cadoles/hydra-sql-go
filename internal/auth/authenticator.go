@@ -56,20 +56,26 @@ func (a *Authenticator) WithRehash(enabled bool) *Authenticator {
 // ErrTechnical. The login is lower-cased before lookup, matching the original.
 func (a *Authenticator) Authenticate(ctx context.Context, login, password string) (*user.User, error) {
 	login = strings.ToLower(login)
+	a.logger.Debug("authenticating", "login", login)
 
 	creds, err := a.repo.FetchByLogin(ctx, login)
 	switch {
 	case errors.Is(err, ErrUserNotFound):
 		// Spend comparable time so timing does not reveal that the user is absent.
 		a.verifier.VerifyDummy(password)
+		a.logger.Warn("user not found", "login", login)
 		return nil, ErrInvalidCredentials
 	case err != nil:
+		a.logger.Error("fetch credentials failed", "login", login, "err", err)
 		return nil, fmt.Errorf("%w: %v", ErrTechnical, err)
 	}
 
 	if !a.verifier.Verify(creds.HashedPassword, password, creds.Salt) {
+		a.logger.Warn("password verification failed", "login", login)
 		return nil, ErrInvalidCredentials
 	}
+
+	a.logger.Info("user authenticated", "login", login)
 
 	if a.rehash {
 		a.maybeRehash(ctx, login, password, creds)
