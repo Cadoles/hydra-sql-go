@@ -84,6 +84,19 @@ technical_error, altcha_failed, rate_limited).
 | `LISTEN_ADDR` | `:8080` | |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (sets the slog level) |
 
+### Logging
+
+All logs are structured JSON (slog) on stdout, filtered by `LOG_LEVEL`:
+
+| Level | What is logged |
+| --- | --- |
+| `error` | 5xx responses, infrastructure failures (DB scan error, Hydra API failure, technical auth error, render failure) |
+| `warn` | 4xx responses, rejected logins (invalid credentials, captcha fail, rate-limited), bad/missing challenges, invalid CSRF, rehash failures, user-not-found |
+| `info` | one line per auth-flow request (login/consent/logout), login attempts and outcomes (success/skip/deny), consent decisions, auto-accepted consent, password rehashed. Health, `/metrics` and static assets are NOT logged at info |
+| `debug` | every HTTP request including health/metrics/static, SQL queries (op + login, no password), Hydra admin API calls (op + challenge), skip/consent entry. No passwords are ever logged |
+
+> Passwords are never logged at any level. Login values ARE logged (needed for correlating failed attempts); redact by running through a log scrubber if your policy forbids user identifiers in logs.
+
 ### Database schema
 
 These env vars map the query to your table (defaults match the example dataset):

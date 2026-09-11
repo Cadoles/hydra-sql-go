@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -63,6 +64,9 @@ func New(d Deps) *Server {
 	if d.Metrics == nil {
 		d.Metrics = metrics.New(prometheus.NewRegistry())
 	}
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
 	key := sha256.Sum256([]byte(d.Config.AppSecret))
 	return &Server{
 		Deps:           d,
@@ -77,6 +81,7 @@ func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(s.realIP)
+	r.Use(s.requestLog)
 	r.Use(s.Metrics.Middleware)
 
 	r.Get("/health", s.health)
@@ -90,6 +95,53 @@ func (s *Server) Routes() http.Handler {
 		r.Handle(staticPath+"/*", http.StripPrefix(staticPath+"/", s.Static))
 	}
 	return r
+}
+
+// quietRoutes are not logged at info level to keep logs focused on the auth
+// flow. They are still logged at debug level.
+var quietRoutes = map[string]bool{
+	"/health": true,
+	"/metrics": true,
+	staticPath + "/*": true,
+}
+
+// requestLog logs each HTTP request. Auth-flow routes log at info; health,
+// metrics and static assets log at debug to avoid noise. Errors (5xx) are
+// always logged at error level.
+func (s *Server) requestLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+
+		route := chi.RouteContext(r.Context()).RoutePattern()
+		if route == "" {
+			route = "unknown"
+		}
+		status := ww.Status()
+		dur := time.Since(start)
+
+		attrs := []any{
+			"method", r.Method,
+			"route", route,
+			"path", r.URL.Path,
+			"status", status,
+			"duration_ms", dur.Milliseconds(),
+			"ip", ClientIP(r),
+			"bytes", ww.BytesWritten(),
+		}
+
+		switch {
+		case status >= 500:
+			s.Logger.Error("http request", attrs...)
+		case status >= 400:
+			s.Logger.Warn("http request", attrs...)
+		case quietRoutes[route]:
+			s.Logger.Debug("http request", attrs...)
+		default:
+			s.Logger.Info("http request", attrs...)
+		}
+	})
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {

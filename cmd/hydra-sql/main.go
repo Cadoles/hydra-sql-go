@@ -102,7 +102,7 @@ func run() error {
 
 	srvHandler := httpx.New(httpx.Deps{
 		Config:   cfg,
-		Hydra:    hydra.New(cfg.HydraAdminBaseURL, cfg.HydraAPIPathPrefix, 10*time.Second),
+		Hydra:    hydra.New(cfg.HydraAdminBaseURL, cfg.HydraAPIPathPrefix, 10*time.Second, logger),
 		Auth:     auth.NewAuthenticator(repo, registry).WithRehash(cfg.RehashOnLogin),
 		Catalog:  catalog,
 		Renderer: renderer,

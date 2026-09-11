@@ -19,7 +19,7 @@ func newTestClient(t *testing.T, h http.HandlerFunc) *SDKClient {
 		h(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return New(srv.URL, "/admin", 5*time.Second)
+	return New(srv.URL, "/admin", 5*time.Second, nil)
 }
 
 // newTestClientPrefix is like newTestClient but with a custom API path prefix.
@@ -30,7 +30,7 @@ func newTestClientPrefix(t *testing.T, prefix string, h http.HandlerFunc) *SDKCl
 		h(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return New(srv.URL, prefix, 5*time.Second)
+	return New(srv.URL, prefix, 5*time.Second, nil)
 }
 
 // TestPathPrefixStripsAdmin verifies the dispatcher mode hits /oauth2/... (no /admin).
