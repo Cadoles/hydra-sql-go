@@ -20,14 +20,14 @@ func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("login_challenge")
 	if challenge == "" {
 		s.Logger.Warn("login GET: missing login_challenge", "ip", ClientIP(r))
-		s.fail(w, http.StatusBadRequest, "missing login_challenge", nil)
+		s.fail(w, r, http.StatusBadRequest, "missing login_challenge", nil)
 		return
 	}
 	s.Logger.Debug("login GET", "challenge", challenge, "ip", ClientIP(r))
 
 	lr, err := s.Hydra.GetLoginRequest(r.Context(), challenge)
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "could not fetch login request", err)
+		s.fetchFailed(w, r, "could not fetch login request", err)
 		return
 	}
 
@@ -53,7 +53,7 @@ func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 			ACR:         s.Config.AuthACR,
 		})
 		if err != nil {
-			s.fail(w, http.StatusBadGateway, "could not accept login", err)
+			s.fail(w, r, http.StatusBadGateway, "could not accept login", err)
 			return
 		}
 		http.Redirect(w, r, redirect, http.StatusSeeOther)
@@ -68,18 +68,18 @@ func (s *Server) loginGET(w http.ResponseWriter, r *http.Request) {
 // request (no intermediate redirect, no session).
 func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		s.fail(w, http.StatusBadRequest, "invalid form", err)
+		s.fail(w, r, http.StatusBadRequest, "invalid form", err)
 		return
 	}
 	challenge := r.PostFormValue("login_challenge")
 	if challenge == "" {
 		s.Logger.Warn("login POST: missing login_challenge", "ip", ClientIP(r))
-		s.fail(w, http.StatusBadRequest, "missing login_challenge", nil)
+		s.fail(w, r, http.StatusBadRequest, "missing login_challenge", nil)
 		return
 	}
 	if !s.validCSRF(r.PostFormValue("csrf_token"), challenge) {
 		s.Logger.Warn("login POST: invalid CSRF token", "challenge", challenge, "ip", ClientIP(r))
-		s.fail(w, http.StatusForbidden, "invalid CSRF token", nil)
+		s.fail(w, r, http.StatusForbidden, "invalid CSRF token", nil)
 		return
 	}
 
@@ -87,7 +87,7 @@ func (s *Server) loginPOST(w http.ResponseWriter, r *http.Request) {
 	// ui_locales for a correctly-localized error re-render.
 	lr, err := s.Hydra.GetLoginRequest(r.Context(), challenge)
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "could not fetch login request", err)
+		s.fetchFailed(w, r, "could not fetch login request", err)
 		return
 	}
 
@@ -159,13 +159,13 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("consent_challenge")
 	if challenge == "" {
 		s.Logger.Warn("consent GET: missing consent_challenge", "ip", ClientIP(r))
-		s.fail(w, http.StatusBadRequest, "missing consent_challenge", nil)
+		s.fail(w, r, http.StatusBadRequest, "missing consent_challenge", nil)
 		return
 	}
 	s.Logger.Debug("consent GET", "challenge", challenge, "ip", ClientIP(r))
 	cr, err := s.Hydra.GetConsentRequest(r.Context(), challenge)
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "could not fetch consent request", err)
+		s.fetchFailed(w, r, "could not fetch consent request", err)
 		return
 	}
 
@@ -181,23 +181,23 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 // grant the scopes the user approved.
 func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		s.fail(w, http.StatusBadRequest, "invalid form", err)
+		s.fail(w, r, http.StatusBadRequest, "invalid form", err)
 		return
 	}
 	challenge := r.PostFormValue("consent_challenge")
 	if challenge == "" {
 		s.Logger.Warn("consent POST: missing consent_challenge", "ip", ClientIP(r))
-		s.fail(w, http.StatusBadRequest, "missing consent_challenge", nil)
+		s.fail(w, r, http.StatusBadRequest, "missing consent_challenge", nil)
 		return
 	}
 	if !s.validCSRF(r.PostFormValue("csrf_token"), challenge) {
 		s.Logger.Warn("consent POST: invalid CSRF token", "challenge", challenge, "ip", ClientIP(r))
-		s.fail(w, http.StatusForbidden, "invalid CSRF token", nil)
+		s.fail(w, r, http.StatusForbidden, "invalid CSRF token", nil)
 		return
 	}
 	cr, err := s.Hydra.GetConsentRequest(r.Context(), challenge)
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "could not fetch consent request", err)
+		s.fetchFailed(w, r, "could not fetch consent request", err)
 		return
 	}
 
@@ -205,7 +205,7 @@ func (s *Server) consentPOST(w http.ResponseWriter, r *http.Request) {
 		s.Logger.Info("consent denied by user", "challenge", challenge, "subject", cr.Subject, "ip", ClientIP(r))
 		redirect, err := s.Hydra.RejectConsent(r.Context(), cr.Challenge, "access_denied", "The user denied the request")
 		if err != nil {
-			s.fail(w, http.StatusBadGateway, "could not reject consent", err)
+			s.fail(w, r, http.StatusBadGateway, "could not reject consent", err)
 			return
 		}
 		http.Redirect(w, r, redirect, http.StatusSeeOther)
@@ -256,7 +256,7 @@ func (s *Server) acceptConsent(w http.ResponseWriter, r *http.Request, cr *hydra
 		RememberFor:   s.Config.ConsentRememberFor,
 	})
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "could not accept consent", err)
+		s.fail(w, r, http.StatusBadGateway, "could not accept consent", err)
 		return
 	}
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
@@ -267,18 +267,18 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	challenge := r.URL.Query().Get("logout_challenge")
 	if challenge == "" {
 		s.Logger.Warn("logout: missing logout_challenge", "ip", ClientIP(r))
-		s.fail(w, http.StatusBadRequest, "missing logout_challenge", nil)
+		s.fail(w, r, http.StatusBadRequest, "missing logout_challenge", nil)
 		return
 	}
 	s.Logger.Info("logout", "challenge", challenge, "ip", ClientIP(r))
 	resolved, err := s.Hydra.GetLogoutRequest(r.Context(), challenge)
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "could not fetch logout request", err)
+		s.fetchFailed(w, r, "could not fetch logout request", err)
 		return
 	}
 	redirect, err := s.Hydra.AcceptLogout(r.Context(), resolved)
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "could not accept logout", err)
+		s.fail(w, r, http.StatusBadGateway, "could not accept logout", err)
 		return
 	}
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
@@ -323,7 +323,7 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, cr *hydra
 		"URLLink":    s.Config.URLLink,
 	}
 	if err := s.Renderer.Render(w, http.StatusOK, "consent.html.tmpl", data); err != nil {
-		s.fail(w, http.StatusInternalServerError, "render consent", err)
+		s.fail(w, r, http.StatusInternalServerError, "render consent", err)
 	}
 }
 
@@ -340,6 +340,27 @@ func (s *Server) rememberValue(r *http.Request) bool {
 type localeLink struct {
 	Code string
 	URL  string
+}
+
+// fetchFailed sends a gone challenge back to the client that started the flow
+// when Hydra says how, shows the expired page when it cannot, and answers
+// anything else with a gateway error.
+func (s *Server) fetchFailed(w http.ResponseWriter, r *http.Request, msg string, err error) {
+	if errors.Is(err, hydra.ErrChallengeNotFound) {
+		// Info, not Error: routine, and alerting on it would bury real outages.
+		s.Logger.Info("challenge no longer valid", "op", msg, "err", err)
+		// Never a fixed site URL: a partner's user must land back on the
+		// partner, which only Hydra's redirect_to knows.
+		if to := hydra.RedirectTo(err); to != "" {
+			http.Redirect(w, r, to, http.StatusSeeOther)
+			return
+		}
+		if !s.renderError(w, r, http.StatusGone, "expired_title", "expired_message") {
+			http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		}
+		return
+	}
+	s.fail(w, r, http.StatusBadGateway, msg, err)
 }
 
 // renderLogin renders the login form, resolving the locale and (when chosen via
@@ -378,7 +399,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, challenge, 
 		"URLLink":    s.Config.URLLink,
 	}
 	if err := s.Renderer.Render(w, status, "login.html.tmpl", data); err != nil {
-		s.fail(w, http.StatusInternalServerError, "render login", err)
+		s.fail(w, r, http.StatusInternalServerError, "render login", err)
 	}
 }
 

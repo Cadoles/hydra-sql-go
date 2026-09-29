@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -25,13 +26,18 @@ import (
 
 type fakeHydra struct {
 	login            *hydra.LoginRequest
+	loginErr         error
 	consent          *hydra.ConsentRequest
+	consentErr       error
 	acceptLogin      hydra.LoginAccept
 	acceptConsent    hydra.ConsentAccept
 	rejectConsentErr string
 }
 
 func (f *fakeHydra) GetLoginRequest(context.Context, string) (*hydra.LoginRequest, error) {
+	if f.loginErr != nil {
+		return nil, f.loginErr
+	}
 	return f.login, nil
 }
 func (f *fakeHydra) AcceptLogin(_ context.Context, _ string, accept hydra.LoginAccept) (string, error) {
@@ -39,6 +45,9 @@ func (f *fakeHydra) AcceptLogin(_ context.Context, _ string, accept hydra.LoginA
 	return "http://hydra/after-login", nil
 }
 func (f *fakeHydra) GetConsentRequest(context.Context, string) (*hydra.ConsentRequest, error) {
+	if f.consentErr != nil {
+		return nil, f.consentErr
+	}
 	return f.consent, nil
 }
 func (f *fakeHydra) AcceptConsent(_ context.Context, _ string, accept hydra.ConsentAccept) (string, error) {
@@ -644,5 +653,168 @@ func TestHealth(t *testing.T) {
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "healthy" {
 		t.Fatalf("health = %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// --- expired / unreachable challenge ---
+
+func TestLoginGETExpiredChallengeRendersPage(t *testing.T) {
+	fh := &fakeHydra{loginErr: fmt.Errorf("get login request: %w (status 404)", hydra.ErrChallengeNotFound)}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=gone", nil))
+
+	if rec.Code != http.StatusGone {
+		t.Fatalf("status = %d, want 410", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html", ct)
+	}
+	if !strings.Contains(rec.Body.String(), "expir") {
+		t.Errorf("body does not look like the expired page: %q", rec.Body.String())
+	}
+}
+
+func TestLoginPOSTExpiredChallengeRendersPage(t *testing.T) {
+	fh := &fakeHydra{loginErr: fmt.Errorf("get login request: %w (status 410)", hydra.ErrChallengeNotFound)}
+	s := newServer(t, fh, fakeRepo{}, true)
+
+	form := url.Values{
+		"login_challenge": {"gone"},
+		"csrf_token":      {s.csrfToken("gone")},
+		"login":           {"u"},
+		"password":        {"p"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusGone {
+		t.Fatalf("status = %d, want 410", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "expir") {
+		t.Errorf("body does not look like the expired page: %q", rec.Body.String())
+	}
+}
+
+func TestGoneChallengeFollowsHydraRedirect(t *testing.T) {
+	back := "https://hydra.example/oauth2/auth?client_id=partner&login_verifier=v"
+	fh := &fakeHydra{loginErr: &hydra.ChallengeGoneError{Op: "get login request", Status: http.StatusGone, RedirectTo: back}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=gone", nil))
+
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != back {
+		t.Errorf("Location = %q, want Hydra's redirect_to", loc)
+	}
+}
+
+// A partner's user must never be sent to our own site: without Hydra's
+// redirect_to there is no way back, so the page is shown even with a URLLink.
+func TestUnknownChallengeNeverRedirectsToURLLink(t *testing.T) {
+	fh := &fakeHydra{loginErr: &hydra.ChallengeGoneError{Op: "get login request", Status: http.StatusNotFound}}
+	s := newServer(t, fh, fakeRepo{}, true)
+	s.Config.URLLink = "https://site.example"
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=gone", nil))
+
+	if rec.Code != http.StatusGone {
+		t.Fatalf("status = %d, want 410", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "site.example") {
+		t.Errorf("expired page links to the URLLink: %q", rec.Body.String())
+	}
+}
+
+// An unreachable Hydra must not be dressed up as an expired challenge.
+func TestLoginGETHydraUnavailableStaysGateway(t *testing.T) {
+	fh := &fakeHydra{loginErr: fmt.Errorf("get login request: %w (status 503)", hydra.ErrUnavailable)}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c1", nil))
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", rec.Code)
+	}
+}
+
+func TestConsentGETExpiredChallengeRendersPage(t *testing.T) {
+	fh := &fakeHydra{consentErr: fmt.Errorf("get consent request: %w (status 404)", hydra.ErrChallengeNotFound)}
+	s := newServer(t, fh, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?consent_challenge=gone", nil))
+
+	if rec.Code != http.StatusGone {
+		t.Fatalf("status = %d, want 410", rec.Code)
+	}
+}
+
+// --- error presentation ---
+
+func TestFailRendersPageNotPlainText(t *testing.T) {
+	s := newServer(t, &fakeHydra{}, fakeRepo{}, true)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html", ct)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "<title") {
+		t.Errorf("body is not a page: %q", body)
+	}
+	if body := rec.Body.String(); strings.Contains(body, "missing login_challenge") {
+		t.Error("internal wording leaked to the user")
+	}
+}
+
+func TestFailOnInvalidCSRFIsAPage(t *testing.T) {
+	fh := &fakeHydra{login: &hydra.LoginRequest{Challenge: "c1"}}
+	s := newServer(t, fh, fakeRepo{}, true)
+
+	form := url.Values{
+		"login_challenge": {"c1"},
+		"csrf_token":      {"forged"},
+		"login":           {"u"},
+		"password":        {"p"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html", ct)
+	}
+	if strings.Contains(rec.Body.String(), "invalid CSRF token") {
+		t.Error("internal wording leaked to the user")
+	}
+}
+
+// Some paths are reached because rendering failed, so it cannot be the only answer.
+func TestFailFallsBackToPlainTextWithoutRenderer(t *testing.T) {
+	s := &Server{Deps: Deps{
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}}
+	rec := httptest.NewRecorder()
+	s.fail(rec, httptest.NewRequest(http.MethodGet, "/login", nil), http.StatusInternalServerError, "render login", nil)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("Content-Type = %q, want the text/plain fallback", ct)
+	}
+	if strings.Contains(rec.Body.String(), "render login") {
+		t.Error("internal wording leaked even in the fallback")
 	}
 }

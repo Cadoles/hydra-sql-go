@@ -149,15 +149,48 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("healthy"))
 }
 
-// fail logs the underlying error and writes a plain status to the client.
-func (s *Server) fail(w http.ResponseWriter, status int, msg string, err error) {
+// fail logs the error and answers with an HTML page. Every route here but
+// /health and /metrics is one a browser navigates to. msg stays internal: the
+// user gets a generic message for the status class and a link back.
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, msg string, err error) {
 	if err != nil {
 		s.Logger.Error(msg, "err", err, "status", status)
 		if status >= 500 {
 			s.Reporter.Capture(err)
 		}
 	}
-	http.Error(w, msg, status)
+
+	key := "error_request"
+	if status >= 500 {
+		key = "error_server"
+	}
+
+	// Plain text when the page itself cannot be drawn.
+	if s.Renderer == nil || !s.renderError(w, r, status, "error_title", key) {
+		http.Error(w, http.StatusText(status), status)
+	}
+}
+
+// renderError draws the error page with the given title and message keys,
+// reporting whether it succeeded.
+func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int, titleKey, msgKey string) bool {
+	locale := s.Catalog.Resolve(r.URL.Query().Get("_locale"), nil, s.readLocaleCookie(r))
+	bp := BasePath(r)
+
+	data := map[string]any{
+		"Locale":     locale,
+		"T":          func(k string) string { return s.Catalog.T(locale, k) },
+		"BasePath":   bp,
+		"StaticPath": bp + staticPath,
+		"Title":      s.Catalog.T(locale, titleKey),
+		"Message":    s.Catalog.T(locale, msgKey),
+		"URLLink":    s.Config.URLLink,
+	}
+	if err := s.Renderer.Render(w, status, "error.html.tmpl", data); err != nil {
+		s.Logger.Error("render error page", "err", err, "status", status)
+		return false
+	}
+	return true
 }
 
 // --- CSRF: a signed token bound to the login challenge (stateless). ---

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="{{ .Locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <link rel="stylesheet" href="{{ .StaticPath }}/style.css">
+</head>
+<body>
+  <main class="card">
+    <h1>{{ .Title }}</h1>
+
+    <p>{{ .Message }}</p>
+
+    <p>{{ call .T "expired_restart" }}</p>
+  </main>
+</body>
+</html>
