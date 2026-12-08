@@ -70,8 +70,11 @@ jobs:
 
       # The job runs on the runner itself, the service in a container beside
       # it: it is reached on localhost, by the port it publishes. Without
-      # TEST_DATABASE_DSN the tests skip: the step fails if any did.
+      # TEST_DATABASE_DSN the tests skip: the step fails if any did. The shell
+      # is named for its pipefail: without it the pipe ends on tee, and a
+      # failed test passes.
       - name: Integration tests
+        shell: bash
         env:
           TEST_DATABASE_DSN: postgres://postgres:hydra-sql@localhost:5432/postgres?sslmode=disable
         run: |

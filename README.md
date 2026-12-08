@@ -194,4 +194,5 @@ The signatures are not recorded in a transparency log, hence
 
 ## License
 
-[AGPL-3.0](LICENSE).
+GNU Affero General Public License version 3 or later
+(`AGPL-3.0-or-later`): see [LICENSE](LICENSE).
