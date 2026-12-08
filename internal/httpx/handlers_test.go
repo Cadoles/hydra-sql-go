@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/assets"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
+	"github.com/Cadoles/hydra-sql-go/internal/assets"
+	"github.com/Cadoles/hydra-sql-go/internal/auth"
+	"github.com/Cadoles/hydra-sql-go/internal/captcha"
+	"github.com/Cadoles/hydra-sql-go/internal/config"
+	"github.com/Cadoles/hydra-sql-go/internal/hydra"
+	"github.com/Cadoles/hydra-sql-go/internal/i18n"
+	"github.com/Cadoles/hydra-sql-go/internal/ratelimit"
+	"github.com/Cadoles/hydra-sql-go/internal/render"
 )
 
 // --- fakes ---

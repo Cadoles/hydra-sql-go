@@ -16,15 +16,15 @@ import (
 	"github.com/gorilla/securecookie"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/i18n"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/metrics"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/obs"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/ratelimit"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/render"
+	"github.com/Cadoles/hydra-sql-go/internal/auth"
+	"github.com/Cadoles/hydra-sql-go/internal/captcha"
+	"github.com/Cadoles/hydra-sql-go/internal/config"
+	"github.com/Cadoles/hydra-sql-go/internal/hydra"
+	"github.com/Cadoles/hydra-sql-go/internal/i18n"
+	"github.com/Cadoles/hydra-sql-go/internal/metrics"
+	"github.com/Cadoles/hydra-sql-go/internal/obs"
+	"github.com/Cadoles/hydra-sql-go/internal/ratelimit"
+	"github.com/Cadoles/hydra-sql-go/internal/render"
 )
 
 const (
@@ -100,8 +100,8 @@ func (s *Server) Routes() http.Handler {
 // quietRoutes are not logged at info level to keep logs focused on the auth
 // flow. They are still logged at debug level.
 var quietRoutes = map[string]bool{
-	"/health": true,
-	"/metrics": true,
+	"/health":         true,
+	"/metrics":        true,
 	staticPath + "/*": true,
 }
 

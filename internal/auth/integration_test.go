@@ -19,9 +19,9 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"golang.org/x/crypto/bcrypt"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth/verifier"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
+	"github.com/Cadoles/hydra-sql-go/internal/auth"
+	"github.com/Cadoles/hydra-sql-go/internal/auth/verifier"
+	"github.com/Cadoles/hydra-sql-go/internal/config"
 )
 
 const testPW = "123456"

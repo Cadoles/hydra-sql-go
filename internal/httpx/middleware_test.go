@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
+	"github.com/Cadoles/hydra-sql-go/internal/config"
 )
 
 func req(remote, xff string) *http.Request {

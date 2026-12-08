@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/user"
+	"github.com/Cadoles/hydra-sql-go/internal/user"
 )
 
 // ErrInvalidCredentials means the login or password was wrong (shown to the

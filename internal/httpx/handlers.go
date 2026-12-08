@@ -8,11 +8,11 @@ import (
 	"net/url"
 	"strings"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/auth"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/captcha"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/hydra"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/metrics"
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/oidc"
+	"github.com/Cadoles/hydra-sql-go/internal/auth"
+	"github.com/Cadoles/hydra-sql-go/internal/captcha"
+	"github.com/Cadoles/hydra-sql-go/internal/hydra"
+	"github.com/Cadoles/hydra-sql-go/internal/metrics"
+	"github.com/Cadoles/hydra-sql-go/internal/oidc"
 )
 
 // loginGET shows the form, or accepts immediately when Hydra says it can skip.

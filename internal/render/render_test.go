@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/assets"
+	"github.com/Cadoles/hydra-sql-go/internal/assets"
 )
 
 func TestRenderLoginTemplate(t *testing.T) {

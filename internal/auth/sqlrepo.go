@@ -12,7 +12,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
+	"github.com/Cadoles/hydra-sql-go/internal/config"
 )
 
 // SQLRepository fetches user credentials from the remote SQL database. The

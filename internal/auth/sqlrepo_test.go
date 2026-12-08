@@ -7,7 +7,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
-	"forge.cadoles.com/vcarroy/hydra-sql-go/internal/config"
+	"github.com/Cadoles/hydra-sql-go/internal/config"
 )
 
 func TestBuildQuery(t *testing.T) {
