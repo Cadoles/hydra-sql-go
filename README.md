@@ -174,7 +174,7 @@ this app into the hydra-dev stack.
 Go modules, actions and images are pinned (by digest for the last two) and
 bumped by Renovate ([`renovate.json`](renovate.json)).
 
-Releases up to 1.0.9 went to `reg.cadoles.com/cadoles/hydra-sql-go`, unsigned.
+Releases up to 1.1.3 went to `reg.cadoles.com/cadoles/hydra-sql-go`, unsigned.
 
 ### Verifying an image
 
