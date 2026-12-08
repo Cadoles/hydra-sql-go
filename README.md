@@ -128,7 +128,7 @@ the same path and falls back to the embedded default for the rest. Override just
 what you need:
 
 ```dockerfile
-FROM hydra-sql-go:latest
+FROM ghcr.io/cadoles/hydra-sql-go:latest
 COPY my-style.css      /app/web/static/style.css
 COPY login.html.tmpl   /app/web/templates/login.html.tmpl
 COPY messages.fr.json  /app/translations/messages.fr.json
@@ -147,21 +147,51 @@ To exercise the full login → consent → logout flow against a real Ory Hydra,
 see [`examples/hydra-dev`](examples/hydra-dev) for a compose override that plugs
 this app into the hydra-dev stack.
 
-## CI / Release (Gitea Actions)
+## CI / Release (GitHub Actions)
 
-- **Test** (`.gitea/workflows/test.yaml`) — runs `go build`, `go vet`, `go test`
-  on pushes to `master`/`main`/`develop` and on pull requests.
-- **Release** (`.gitea/workflows/release.yaml`) — triggered by pushing a semver
-  tag (`vX.Y.Z`). Builds and pushes `reg.cadoles.com/cadoles/hydra-sql-go`
-  (tags `X.Y.Z`, `X.Y`, `latest`) and creates a Gitea release with a changelog.
+- **Test** (`.github/workflows/test.yaml`) — on pushes to `main` and on pull
+  requests: `go mod tidy -diff`, `go mod verify`, build, `go fmt`, `go vet`,
+  staticcheck, govulncheck, `go test -race`, the integration tests against
+  PostgreSQL, then the image built and scanned by Trivy (fails on a
+  vulnerability with a fix, MEDIUM and above).
+- **Release** (`.github/workflows/release.yaml`) — triggered by pushing a semver
+  tag (`vX.Y.Z`). Builds and pushes `ghcr.io/cadoles/hydra-sql-go` (tags
+  `X.Y.Z`, `X.Y`, `latest`), attests its CycloneDX SBOM, signs both with
+  cosign, and creates a GitHub release with a changelog and the SBOM.
 
   ```bash
-  git tag v1.0.0 && git push origin v1.0.0
+  git tag v1.2.3 && git push origin v1.2.3
   ```
 
   Required repository secrets:
 
   | Secret | Use |
   | --- | --- |
-  | `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | login to reg.cadoles.com |
-  | `RELEASE_TOKEN` | token with repo write to create the release |
+  | `COSIGN_PRIVATE_KEY` / `COSIGN_PASSWORD` | the private key matching [`cosign.pub`](cosign.pub) and its password |
+
+  The image is pushed and the release created with the workflow's own token.
+
+Go modules, actions and images are pinned (by digest for the last two) and
+bumped by Renovate ([`renovate.json`](renovate.json)).
+
+Releases up to 1.0.9 went to `reg.cadoles.com/cadoles/hydra-sql-go`, unsigned.
+
+### Verifying an image
+
+The key pair is that of
+[hydra-dispatcher-go](https://github.com/Cadoles/hydra-dispatcher-go). Verify a
+digest, the one the release notes give, never a tag:
+
+```bash
+cosign verify --key cosign.pub --insecure-ignore-tlog=true \
+  ghcr.io/cadoles/hydra-sql-go@sha256:<digest>
+cosign verify-attestation --key cosign.pub --insecure-ignore-tlog=true \
+  --type cyclonedx ghcr.io/cadoles/hydra-sql-go@sha256:<digest>
+```
+
+The signatures are not recorded in a transparency log, hence
+`--insecure-ignore-tlog`: the key is what proves.
+
+## License
+
+[AGPL-3.0](LICENSE).
